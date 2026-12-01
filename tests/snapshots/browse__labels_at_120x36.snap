@@ -36,5 +36,5 @@ expression: app.backend()
 "│                                                                                                                      │"
 "└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
 " Move │ j down     │ k up      │ gg top │ G bottom  │ C-d/C-u page                                                      "
-" Do   │ Enter open │ Esc close │ ? keys │ : palette │ q quit                                                            "
+" Do   │ Enter open │ Esc close │ ? keys │ : palette │ / search     │ u undo │ q quit                                    "
 " View │ za fold                                                                                                         "
