@@ -27,10 +27,12 @@ commit_parsers = [
     { message = "^(build|chore|ci|style|test)", skip = true },
     { message = ".*", group = "Other" },
 ]
-# A commit whose body has a `## Release notes` section (the squash-merged
+# A commit whose message has a `## Release notes` heading (the squash-merged
 # milestone PR body) contributes that section, written for users, instead of
 # its subject line. An HTML comment left in the section is dropped, and a
-# commit without the section keeps its one-line entry.
+# commit without the section keeps its one-line entry. It reads the raw
+# message, not `commit.body`: the conventional parser ends the body at the
+# first trailer-like line, such as the PR body's `Closes: #N`.
 body = """
 
 ## [{{ version }}]{%- if release_link -%}({{ release_link }}){% endif %} - {{ timestamp | date(format="%Y-%m-%d") }}
@@ -38,8 +40,8 @@ body = """
 ### {{ group | upper_first }}
 {% for commit in commits %}
 {%- set notes = "" -%}
-{%- if commit.body and "## Release notes" in commit.body -%}
-{%- set notes = commit.body | split(pat="## Release notes") | nth(n=1) | split(pat="\n## ") | first | split(pat="-->") | last | trim -%}
+{%- if commit.raw_message and "\n## Release notes" in commit.raw_message -%}
+{%- set notes = commit.raw_message | split(pat="\n## Release notes") | nth(n=1) | split(pat="\n## ") | first | split(pat="-->") | last | trim -%}
 {%- endif -%}
 {%- if notes %}
 {{ notes }}
