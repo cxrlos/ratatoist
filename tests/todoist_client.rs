@@ -5,6 +5,8 @@
 #![allow(clippy::unwrap_used)]
 
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
@@ -881,11 +883,16 @@ async fn a_socket_that_closes_at_once_backs_off_instead_of_reconnecting_each_sec
     })
     .await;
     let client = client_with(tiny_config(UNREACHABLE.to_owned()));
-    let mut connects = 0;
+    let mut events = Box::pin(client.live_events(&url));
+    // The first handshake is awaited with no timer running: on paused time
+    // a pending timeout would let the clock jump past it while the loopback
+    // handshake is still in flight.
+    assert_eq!(events.next().await, Some(LiveMessage::Connected));
+    let mut connects = 1;
 
     let _ = tokio::time::timeout(
         Duration::from_secs(60),
-        client.live_events(&url).for_each(|message| {
+        events.for_each(|message| {
             if message == LiveMessage::Connected {
                 connects += 1;
             }
@@ -896,17 +903,24 @@ async fn a_socket_that_closes_at_once_backs_off_instead_of_reconnecting_each_sec
 
     // Backing off from 5 s, doubling, jittered down to half: at most five
     // connections fit in a minute.
-    assert!(
-        (1..=5).contains(&connects),
-        "{connects} connections in 60 s"
-    );
+    assert!(connects <= 5, "{connects} connections in 60 s");
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_socket_that_stayed_up_30_seconds_reconnects_after_a_second() {
-    let url = live_server(|mut socket| async move {
-        tokio::time::sleep(Duration::from_secs(31)).await;
-        let _ = socket.close(None).await;
+    // Only the first socket closes after 31 s. A later one is held with no
+    // timer, so paused time cannot jump while its handshake is in flight.
+    let served = Arc::new(AtomicUsize::new(0));
+    let url = live_server(move |mut socket| {
+        let first = served.fetch_add(1, Ordering::SeqCst) == 0;
+        async move {
+            if first {
+                tokio::time::sleep(Duration::from_secs(31)).await;
+                let _ = socket.close(None).await;
+            } else {
+                std::future::pending::<()>().await;
+            }
+        }
     })
     .await;
     let client = client_with(tiny_config(UNREACHABLE.to_owned()));
