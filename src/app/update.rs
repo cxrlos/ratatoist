@@ -9,7 +9,7 @@ use super::failure::{ErrorKind, Failure};
 use super::live;
 use super::modal::Modal;
 use super::palette::{self, Palette};
-use super::picker::{Choice, PickerKind, open_picker};
+use super::picker::{self, Choice, PickerKind, open_picker};
 use super::prompt::{PromptField, open_prompt};
 use super::release;
 use super::state::{ListFilter, Pane, Screen};
@@ -17,6 +17,10 @@ use super::sync::{OptimisticOp, new_uuid, startup_sync_request};
 use super::task_form::{FormField, TODAY, TaskForm};
 use super::text_field::TextField;
 use super::{Action, Editable, Effect, Event, State};
+use super::{
+    deadline, move_task, quick_add, reminders, reschedule, search, settings, task_labels, undo,
+    upcoming,
+};
 use crate::config_write::ThemeNotSaved;
 use crate::keys::{self, Key, Resolution};
 use crate::todoist::model::{Comment, Due, Task};
@@ -500,6 +504,19 @@ impl State {
             }
             Action::ToggleFavourite => self.toggle_favourite(effects),
             Action::LoadOlderCompleted => self.load_older_completed(effects),
+            Action::Reschedule(to) => reschedule::reschedule(self, to, effects),
+            Action::PostponeOverdue => reschedule::postpone_overdue(self, effects),
+            Action::MoveTask => move_task::open(self),
+            Action::EditReminders => reminders::open(self),
+            Action::ToggleEntry => picker::toggle_entry(self),
+            Action::Undo => undo::undo(self, effects),
+            Action::Search => search::open(self),
+            Action::ToggleSearchCompleted => search::toggle_completed(self),
+            Action::NextWeek => upcoming::move_week(self, 1),
+            Action::PreviousWeek => upcoming::move_week(self, -1),
+            Action::ShowSettings => settings::open(self),
+            Action::EditConfig => settings::edit_config(self, effects),
+            Action::AcceptCompletion => quick_add::accept_completion(self),
         }
     }
 
@@ -808,6 +825,8 @@ impl State {
                 open_picker(self, PickerKind::Priority);
                 return true;
             }
+            Editable::Labels => return task_labels::open(self),
+            Editable::Deadline => return deadline::open(self),
             Editable::Content => PromptField::Content,
             Editable::Description => PromptField::Description,
             Editable::DueDate => PromptField::DueDate,

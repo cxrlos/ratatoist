@@ -703,7 +703,7 @@ fn unknown_actions_and_contexts_warn() {
         warnings("[keys.sidebar]\nquit = \"Q\"\n"),
         [
             "config.toml:1:7: unknown context `[keys.sidebar]` is ignored; [keys] takes `preset` \
-             and the contexts global, list, detail, browse, projects, overlay"
+             and the contexts global, list, detail, browse, projects, upcoming, overlay"
         ]
     );
     assert_eq!(

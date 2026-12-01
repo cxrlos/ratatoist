@@ -2,6 +2,8 @@ use super::confirm::Confirm;
 use super::palette::Palette;
 use super::picker::Picker;
 use super::prompt::Prompt;
+use super::quick_add::QuickAdd;
+use super::search::Search;
 use super::task_form::TaskForm;
 use crate::keys::Key;
 
@@ -26,4 +28,10 @@ pub enum Modal {
     Form(TaskForm),
     /// The one-line prompt for a comment or a field of a task.
     Prompt(Prompt),
+    /// The search over the loaded tasks.
+    Search(Search),
+    /// The settings in force, scrolled down by `scroll` rows.
+    Settings { scroll: u16 },
+    /// The quick-add line.
+    QuickAdd(QuickAdd),
 }

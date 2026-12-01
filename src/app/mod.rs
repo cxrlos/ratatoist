@@ -5,24 +5,34 @@
 mod action;
 mod browse;
 mod confirm;
+mod deadline;
 mod effect;
 mod event;
 mod failure;
 mod live;
 mod modal;
+mod move_task;
 mod palette;
 mod picker;
 mod prompt;
+mod quick_add;
 mod release;
+mod reminders;
+mod reschedule;
+mod search;
+mod settings;
 mod state;
 mod store;
 mod sync;
 mod task_form;
+mod task_labels;
 mod text_field;
+mod undo;
+mod upcoming;
 mod update;
 mod view;
 
-pub use action::{Action, Editable};
+pub use action::{Action, Editable, RescheduleTo};
 pub use browse::{LabelRow, TreeItem, TreeRow};
 pub use confirm::{Confirm, Confirmed};
 pub use effect::Effect;
@@ -34,9 +44,14 @@ pub use palette::{
     Palette, PaletteEntry, palette_can_step_down, palette_has_selection, palette_highlight,
     palette_matches,
 };
-pub use picker::{Choice, Entry, Picker, PickerKind, open_picker};
+pub use picker::{Choice, Entry, Picker, PickerKind, can_toggle_entry, open_picker};
 pub use prompt::{Prompt, PromptField, open_prompt};
+pub use quick_add::{QuickAdd, can_accept_completion};
 pub use release::ReleaseState;
+pub use reminders::can_edit_reminders;
+pub use reschedule::{can_postpone_overdue, can_reschedule};
+pub use search::{Search, can_toggle_completed};
+pub use settings::can_edit_config;
 pub use state::{
     COUNTED_FILTERS, DEFAULT_IDLE_TIMEOUT_SECS, DEFAULT_WIDE_LAYOUT_COLUMNS, Indicator, ListFilter,
     OverviewStats, Pane, Screen, Sort, State, SyncHealth, UserRecord,
@@ -45,6 +60,8 @@ pub use store::{Keyed, Merged, Stamped, Store, Table};
 pub use sync::command_request;
 pub use task_form::{FormField, TaskForm};
 pub use text_field::TextField;
+pub use undo::can_undo;
+pub use upcoming::can_move_week;
 pub use update::{Update, perform, update};
 pub use view::{Group, GroupKind, ListRow};
 

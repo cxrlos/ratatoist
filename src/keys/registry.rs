@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use crossterm::event::KeyCode;
 
 use super::{Context, Key};
-use crate::app::{self, Action, Editable, ListFilter, Modal, Pane, Screen, State};
+use crate::app::{self, Action, Editable, ListFilter, Modal, Pane, RescheduleTo, Screen, State};
 use crate::ui;
 
 /// One action as the user sees it: what it is called, where it applies,
@@ -54,6 +54,14 @@ impl ActionSpec {
         match (self.action, state.top_modal()) {
             (Action::Accept, Some(Modal::Prompt(prompt))) => self.hint.map(|hint| Hint {
                 word: prompt.field.verb(),
+                ..hint
+            }),
+            (Action::Accept, Some(Modal::QuickAdd(_))) => self.hint.map(|hint| Hint {
+                word: "add",
+                ..hint
+            }),
+            (Action::Accept, Some(Modal::Search(_))) => self.hint.map(|hint| Hint {
+                word: "go to",
                 ..hint
             }),
             (Action::Accept, Some(Modal::Form(form))) if form.editing() => {
@@ -187,6 +195,7 @@ const OPENS: &[Context] = &[Context::Browse];
 /// The rows that fold: subtasks and group headers, and folders.
 const FOLDS: &[Context] = &[Context::List, Context::Browse];
 const PROJECTS: &[Context] = &[Context::Projects];
+const UPCOMING: &[Context] = &[Context::Upcoming];
 const OVERLAY: &[Context] = &[Context::Overlay];
 /// Esc steps back from everything but the top level of a screen.
 const CLOSES: &[Context] = &[
@@ -203,6 +212,8 @@ pub enum OverlayKind {
     Cheatsheet,
     /// A list to choose one entry from: the picker.
     List,
+    /// A list to mark several entries in: the picker in multi-select mode.
+    MultiList,
     Palette,
     /// A one-line prompt.
     Prompt,
@@ -212,17 +223,27 @@ pub enum OverlayKind {
     Confirm,
     /// The messages log, which scrolls.
     Messages,
+    /// The search over the loaded tasks.
+    Search,
+    /// The settings in force, which scroll.
+    Settings,
+    /// The quick-add line and its completions.
+    QuickAdd,
 }
 
 impl OverlayKind {
-    pub const ALL: [OverlayKind; 7] = [
+    pub const ALL: [OverlayKind; 11] = [
         OverlayKind::Cheatsheet,
         OverlayKind::List,
+        OverlayKind::MultiList,
         OverlayKind::Palette,
         OverlayKind::Prompt,
         OverlayKind::Form,
         OverlayKind::Confirm,
         OverlayKind::Messages,
+        OverlayKind::Search,
+        OverlayKind::Settings,
+        OverlayKind::QuickAdd,
     ];
 
     /// The kind of `modal`, or `None` for the which-key popup, which only
@@ -231,32 +252,43 @@ impl OverlayKind {
         Some(match modal {
             Modal::Cheatsheet { .. } => OverlayKind::Cheatsheet,
             Modal::WhichKey { .. } => return None,
+            Modal::Picker(picker) if picker.is_multi() => OverlayKind::MultiList,
             Modal::Picker(_) => OverlayKind::List,
             Modal::Palette(_) => OverlayKind::Palette,
             Modal::Prompt(_) => OverlayKind::Prompt,
             Modal::Form(_) => OverlayKind::Form,
             Modal::Confirm(_) => OverlayKind::Confirm,
             Modal::Messages { .. } => OverlayKind::Messages,
+            Modal::Search(_) => OverlayKind::Search,
+            Modal::Settings { .. } => OverlayKind::Settings,
+            Modal::QuickAdd(_) => OverlayKind::QuickAdd,
         })
     }
 }
 
 /// The lists, which numbers pick from.
-const LISTS: &[OverlayKind] = &[OverlayKind::List];
+const LISTS: &[OverlayKind] = &[OverlayKind::List, OverlayKind::MultiList];
 /// The overlays with something to move through.
 const SCROLLING: &[OverlayKind] = &[
     OverlayKind::Cheatsheet,
     OverlayKind::List,
+    OverlayKind::MultiList,
     OverlayKind::Palette,
     OverlayKind::Messages,
+    OverlayKind::Search,
+    OverlayKind::Settings,
+    OverlayKind::QuickAdd,
 ];
 /// The overlays Enter chooses or submits in.
 const ACCEPTING: &[OverlayKind] = &[
     OverlayKind::List,
+    OverlayKind::MultiList,
     OverlayKind::Palette,
     OverlayKind::Prompt,
     OverlayKind::Form,
     OverlayKind::Confirm,
+    OverlayKind::Search,
+    OverlayKind::QuickAdd,
 ];
 
 /// Every action ratatoist has, in the order hints and the cheatsheet list
@@ -663,7 +695,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         hint: edits("due"),
         contexts: PANES,
         overlays: &[],
-        default_keys: &[&[Key::char('d')]],
+        default_keys: &[&[Key::char('d')], &[Key::char('t'), Key::char('d')]],
         available: has_focused_task,
     },
     ActionSpec {
@@ -701,6 +733,114 @@ pub static ACTIONS: &[ActionSpec] = &[
         overlays: &[],
         default_keys: &[&[Key::char('c')]],
         available: has_focused_task,
+    },
+    ActionSpec {
+        action: Action::Edit(Editable::Labels),
+        id: "edit-labels",
+        description: "Set the task's labels",
+        label: "labels",
+        group: Group::Edit,
+        hint: None,
+        contexts: PANES,
+        overlays: &[],
+        default_keys: &[&[Key::char('L')]],
+        available: has_focused_task,
+    },
+    ActionSpec {
+        action: Action::MoveTask,
+        id: "move-task",
+        description: "Move the task to another project or section",
+        label: "move",
+        group: Group::Edit,
+        hint: None,
+        contexts: PANES,
+        overlays: &[],
+        default_keys: &[&[Key::char('m')]],
+        available: has_focused_task,
+    },
+    ActionSpec {
+        action: Action::Edit(Editable::Deadline),
+        id: "edit-deadline",
+        description: "Set or clear the deadline",
+        label: "deadline",
+        group: Group::Edit,
+        hint: None,
+        contexts: PANES,
+        overlays: &[],
+        default_keys: &[&[Key::char('D')]],
+        available: has_focused_task,
+    },
+    ActionSpec {
+        action: Action::EditReminders,
+        id: "edit-reminders",
+        description: "List, add and remove the task's reminders",
+        label: "reminders",
+        group: Group::Edit,
+        hint: None,
+        contexts: PANES,
+        overlays: &[],
+        default_keys: &[&[Key::char('r')]],
+        available: app::can_edit_reminders,
+    },
+    ActionSpec {
+        action: Action::Reschedule(RescheduleTo::Today),
+        id: "reschedule-today",
+        description: "Move the due date to today",
+        label: "due today",
+        group: Group::Edit,
+        hint: None,
+        contexts: PANES,
+        overlays: &[],
+        default_keys: &[&[Key::char('t'), Key::char('t')]],
+        available: app::can_reschedule,
+    },
+    ActionSpec {
+        action: Action::Reschedule(RescheduleTo::Tomorrow),
+        id: "reschedule-tomorrow",
+        description: "Move the due date to tomorrow",
+        label: "due tomorrow",
+        group: Group::Edit,
+        hint: None,
+        contexts: PANES,
+        overlays: &[],
+        default_keys: &[&[Key::char('t'), Key::char('m')]],
+        available: app::can_reschedule,
+    },
+    ActionSpec {
+        action: Action::Reschedule(RescheduleTo::NextWeek),
+        id: "reschedule-next-week",
+        description: "Move the due date to next Monday",
+        label: "due next Monday",
+        group: Group::Edit,
+        hint: None,
+        contexts: PANES,
+        overlays: &[],
+        default_keys: &[&[Key::char('t'), Key::char('w')]],
+        available: app::can_reschedule,
+    },
+    ActionSpec {
+        action: Action::Reschedule(RescheduleTo::NoDate),
+        id: "reschedule-no-date",
+        description: "Remove the due date",
+        label: "no due date",
+        group: Group::Edit,
+        hint: None,
+        contexts: PANES,
+        overlays: &[],
+        default_keys: &[&[Key::char('t'), Key::char('n')]],
+        available: app::can_reschedule,
+    },
+    ActionSpec {
+        action: Action::PostponeOverdue,
+        id: "postpone-overdue",
+        description: "Move every overdue task to today",
+        label: "overdue to today",
+        group: Group::Edit,
+        hint: None,
+        contexts: PANES,
+        overlays: &[],
+        default_keys: &[&[Key::char('t'), Key::char('o')]],
+        available: app::can_postpone_overdue,
     },
     ActionSpec {
         action: Action::ToggleFold,
@@ -761,6 +901,30 @@ pub static ACTIONS: &[ActionSpec] = &[
         overlays: &[],
         default_keys: &[&[Key::char('v'), Key::char('s')]],
         available: always,
+    },
+    ActionSpec {
+        action: Action::NextWeek,
+        id: "next-week",
+        description: "Show the next week",
+        label: "next / previous week",
+        group: Group::Screen,
+        hint: views("week"),
+        contexts: UPCOMING,
+        overlays: &[],
+        default_keys: &[&[Key::char(']')]],
+        available: app::can_move_week,
+    },
+    ActionSpec {
+        action: Action::PreviousWeek,
+        id: "previous-week",
+        description: "Show the previous week",
+        label: "next / previous week",
+        group: Group::Screen,
+        hint: views("week"),
+        contexts: UPCOMING,
+        overlays: &[],
+        default_keys: &[&[Key::char('[')]],
+        available: app::can_move_week,
     },
     ActionSpec {
         action: Action::ToggleFavourite,
@@ -871,6 +1035,30 @@ pub static ACTIONS: &[ActionSpec] = &[
         available: always,
     },
     ActionSpec {
+        action: Action::Search,
+        id: "search",
+        description: "Search the loaded tasks",
+        label: "search",
+        group: Group::App,
+        hint: does("search"),
+        contexts: GLOBAL,
+        overlays: &[],
+        default_keys: &[&[Key::char('/')]],
+        available: always,
+    },
+    ActionSpec {
+        action: Action::Undo,
+        id: "undo",
+        description: "Undo the last change",
+        label: "undo",
+        group: Group::App,
+        hint: does("undo"),
+        contexts: GLOBAL,
+        overlays: &[],
+        default_keys: &[&[Key::char('u')]],
+        available: app::can_undo,
+    },
+    ActionSpec {
         action: Action::ShowMessages,
         id: "show-messages",
         description: "Show the messages log",
@@ -942,6 +1130,66 @@ pub static ACTIONS: &[ActionSpec] = &[
         overlays: &[],
         default_keys: &[],
         available: knows_newer_release,
+    },
+    ActionSpec {
+        action: Action::ShowSettings,
+        id: "show-settings",
+        description: "Show the settings in force",
+        label: "settings",
+        group: Group::App,
+        hint: None,
+        contexts: GLOBAL,
+        overlays: &[],
+        default_keys: &[&[Key::char(',')]],
+        available: always,
+    },
+    ActionSpec {
+        action: Action::EditConfig,
+        id: "edit-config",
+        description: "Open config.toml in $EDITOR",
+        label: "edit config.toml",
+        group: Group::Screen,
+        hint: does("edit"),
+        contexts: OVERLAY,
+        overlays: &[OverlayKind::Settings],
+        default_keys: &[&[Key::char('e')]],
+        available: app::can_edit_config,
+    },
+    ActionSpec {
+        action: Action::ToggleEntry,
+        id: "toggle-entry",
+        description: "Mark or unmark the highlighted entry",
+        label: "mark / unmark",
+        group: Group::Screen,
+        hint: does("mark"),
+        contexts: OVERLAY,
+        overlays: &[OverlayKind::MultiList],
+        default_keys: &[&[Key::named(KeyCode::Tab)]],
+        available: app::can_toggle_entry,
+    },
+    ActionSpec {
+        action: Action::ToggleSearchCompleted,
+        id: "toggle-search-completed",
+        description: "Search the loaded completed tasks too, or stop",
+        label: "completed too",
+        group: Group::Screen,
+        hint: does("completed"),
+        contexts: OVERLAY,
+        overlays: &[OverlayKind::Search],
+        default_keys: &[&[Key::ctrl('t')]],
+        available: app::can_toggle_completed,
+    },
+    ActionSpec {
+        action: Action::AcceptCompletion,
+        id: "accept-completion",
+        description: "Insert the highlighted completion",
+        label: "insert completion",
+        group: Group::Screen,
+        hint: does("insert"),
+        contexts: OVERLAY,
+        overlays: &[OverlayKind::QuickAdd],
+        default_keys: &[&[Key::named(KeyCode::Tab)]],
+        available: app::can_accept_completion,
     },
 ];
 
@@ -1065,7 +1313,14 @@ fn can_accept(state: &State) -> bool {
         Some(Modal::Palette(_)) => app::palette_has_selection(state),
         other => matches!(
             other,
-            Some(Modal::Picker(_) | Modal::Prompt(_) | Modal::Form(_) | Modal::Confirm(_))
+            Some(
+                Modal::Picker(_)
+                    | Modal::Prompt(_)
+                    | Modal::Form(_)
+                    | Modal::Confirm(_)
+                    | Modal::Search(_)
+                    | Modal::QuickAdd(_)
+            )
         ),
     }
 }
@@ -1174,7 +1429,7 @@ mod tests {
     /// Keys later milestones claim stay unbound outside overlays.
     #[test]
     fn reserved_keys_stay_unbound() {
-        let reserved = ['/', 'u', 't', 'L', 'm', 'D', 'F', 'V', 'o', 'y', '6'];
+        let reserved = ['F', 'V', 'o', 'y', '6'];
         for preset in Preset::ALL {
             for spec in ACTIONS.iter().filter(|spec| spec.contexts != OVERLAY) {
                 for keys in preset.default_keys(spec) {
@@ -1205,6 +1460,8 @@ mod tests {
             Editable::Description,
             Editable::DueDate,
             Editable::Priority,
+            Editable::Labels,
+            Editable::Deadline,
         ] {
             assert!(spec(Action::Edit(field)).is_some());
         }

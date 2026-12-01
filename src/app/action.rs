@@ -76,6 +76,42 @@ pub enum Action {
     /// Load the listed project's tasks completed in the window before the
     /// oldest one loaded.
     LoadOlderCompleted,
+    /// Move the focused task's due date to `RescheduleTo`.
+    Reschedule(RescheduleTo),
+    /// Move every overdue open task to today, in one flush.
+    PostponeOverdue,
+    /// Move the focused task to another project or section.
+    MoveTask,
+    /// List, add and remove the focused task's reminders.
+    EditReminders,
+    /// Mark or unmark the highlighted entry of a multi-select picker.
+    ToggleEntry,
+    /// Reverse the newest write of the session that Todoist accepted.
+    Undo,
+    /// Search the content and description of the loaded tasks.
+    Search,
+    /// Also search the completed tasks already loaded, or stop.
+    ToggleSearchCompleted,
+    /// Show the next or previous week on Upcoming.
+    NextWeek,
+    PreviousWeek,
+    /// Show the settings in force and where each came from.
+    ShowSettings,
+    /// Open `config.toml` in `$EDITOR`.
+    EditConfig,
+    /// Put the highlighted completion into the quick-add line.
+    AcceptCompletion,
+}
+
+/// Where [`Action::Reschedule`] moves a due date.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RescheduleTo {
+    Today,
+    Tomorrow,
+    /// The next Monday after today.
+    NextWeek,
+    /// No due date.
+    NoDate,
 }
 
 /// A field of a task that [`Action::Edit`] changes.
@@ -85,4 +121,6 @@ pub enum Editable {
     Description,
     DueDate,
     Priority,
+    Labels,
+    Deadline,
 }

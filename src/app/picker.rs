@@ -22,6 +22,12 @@ pub enum PickerKind {
     Project,
     /// The theme, kept in `config.toml`.
     Theme,
+    /// The labels of the task [`State::edit_task`] names, several at once.
+    Labels,
+    /// The project or section to move the task [`State::edit_task`] names to.
+    Move,
+    /// The reminders of the task [`State::edit_task`] names.
+    Reminders,
 }
 
 /// What an entry stands for.
@@ -79,6 +85,11 @@ impl Picker {
     }
 
     /// What the user typed. The text-entry hook edits it in place.
+    /// Whether it marks several entries instead of choosing one.
+    pub fn is_multi(&self) -> bool {
+        self.kind == PickerKind::Labels
+    }
+
     pub fn query(&self) -> &str {
         &self.query
     }
@@ -209,10 +220,22 @@ pub fn open_picker(state: &mut State, kind: PickerKind) {
             let current = (state.theme_idx < entries.len()).then_some(state.theme_idx);
             ("Theme".to_owned(), entries, current)
         }
+        PickerKind::Labels | PickerKind::Move | PickerKind::Reminders => return,
     };
     state
         .modals
         .push(Modal::Picker(Picker::new(kind, title, entries, current)));
+}
+
+/// Whether the picker on top marks several entries and has one highlighted.
+pub fn can_toggle_entry(_state: &State) -> bool {
+    false
+}
+
+/// Marks or unmarks the highlighted entry of the multi-select picker on
+/// top; whether the screen changed.
+pub(crate) fn toggle_entry(_state: &mut State) -> bool {
+    false
 }
 
 fn entry(label: &str, value: Choice) -> Entry {

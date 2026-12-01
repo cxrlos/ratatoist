@@ -20,11 +20,14 @@ While the add-task form or a prompt has a text field, a character typed without 
 | `resync` | `R` | `R` | Sync everything again |
 | `show-cheatsheet` | `?` | `?` | Show every key for this context |
 | `show-palette` | `:`, `<C-k>` | `<C-k>` | Find an action, task or project |
+| `search` | `/` | `/` | Search the loaded tasks |
+| `undo` | `u` | `u` | Undo the last change |
 | `show-messages` | `!` | `!` | Show the messages log |
 | `quit` | `q`, `<C-c>` | `q`, `<C-c>` | Quit ratatoist |
 | `choose-theme` |  |  | Choose a theme |
 | `skip-release` |  |  | Skip this release |
 | `release-notes` |  |  | What's new in the latest release |
+| `show-settings` | `,` | `,` | Show the settings in force |
 
 ## Task list (`[keys.list]`)
 
@@ -43,10 +46,19 @@ While the add-task form or a prompt has a text field, a character typed without 
 | `toggle-complete` | `x` | `<C-x>` | Complete the task, or reopen it |
 | `add-task` | `a` | `<C-a>` | Add a task |
 | `edit-priority` | `p` | `p` | Change the priority |
-| `edit-due-date` | `d` | `d` | Set or clear the due date |
+| `edit-due-date` | `d`, `td` | `d`, `td` | Set or clear the due date |
 | `edit-content` | `e` | `e` | Edit the content |
 | `edit-description` | `E` | `E` | Edit the description |
 | `comment` | `c` | `c` | Comment on the task |
+| `edit-labels` | `L` | `L` | Set the task's labels |
+| `move-task` | `m` | `m` | Move the task to another project or section |
+| `edit-deadline` | `D` | `D` | Set or clear the deadline |
+| `edit-reminders` | `r` | `r` | List, add and remove the task's reminders |
+| `reschedule-today` | `tt` | `tt` | Move the due date to today |
+| `reschedule-tomorrow` | `tm` | `tm` | Move the due date to tomorrow |
+| `reschedule-next-week` | `tw` | `tw` | Move the due date to next Monday |
+| `reschedule-no-date` | `tn` | `tn` | Remove the due date |
+| `postpone-overdue` | `to` | `to` | Move every overdue task to today |
 | `toggle-fold` | `za`, `<Space>` | `<Space>` | Fold or unfold the focused row |
 | `open-all-folds` | `zR` | `zR` | Unfold every row |
 | `close-all-folds` | `zM` | `zM` | Fold every row |
@@ -72,10 +84,19 @@ While the add-task form or a prompt has a text field, a character typed without 
 | `toggle-complete` | `x` | `<C-x>` | Complete the task, or reopen it |
 | `add-task` | `a` | `<C-a>` | Add a task |
 | `edit-priority` | `p` | `p` | Change the priority |
-| `edit-due-date` | `d` | `d` | Set or clear the due date |
+| `edit-due-date` | `d`, `td` | `d`, `td` | Set or clear the due date |
 | `edit-content` | `e` | `e` | Edit the content |
 | `edit-description` | `E` | `E` | Edit the description |
 | `comment` | `c` | `c` | Comment on the task |
+| `edit-labels` | `L` | `L` | Set the task's labels |
+| `move-task` | `m` | `m` | Move the task to another project or section |
+| `edit-deadline` | `D` | `D` | Set or clear the deadline |
+| `edit-reminders` | `r` | `r` | List, add and remove the task's reminders |
+| `reschedule-today` | `tt` | `tt` | Move the due date to today |
+| `reschedule-tomorrow` | `tm` | `tm` | Move the due date to tomorrow |
+| `reschedule-next-week` | `tw` | `tw` | Move the due date to next Monday |
+| `reschedule-no-date` | `tn` | `tn` | Remove the due date |
+| `postpone-overdue` | `to` | `to` | Move every overdue task to today |
 
 ## Projects and Labels (`[keys.browse]`)
 
@@ -96,6 +117,13 @@ While the add-task form or a prompt has a text field, a character typed without 
 | Action | Keys (vim) | Keys (standard) | Description |
 | --- | --- | --- | --- |
 | `toggle-favourite` | `s` | `s` | Mark or unmark the project as a favourite |
+
+## Upcoming (`[keys.upcoming]`)
+
+| Action | Keys (vim) | Keys (standard) | Description |
+| --- | --- | --- | --- |
+| `next-week` | `]` | `]` | Show the next week |
+| `previous-week` | `[` | `[` | Show the previous week |
 
 ## Overlays (`[keys.overlay]`)
 
@@ -118,3 +146,7 @@ While the add-task form or a prompt has a text field, a character typed without 
 | `next-field` | `<Tab>` | `<Tab>` | Move to the next field |
 | `previous-field` | `<S-Tab>` | `<S-Tab>` | Move to the previous field |
 | `close` | `<Esc>` | `<Esc>` | Close the top overlay or step back |
+| `edit-config` | `e` | `e` | Open config.toml in $EDITOR |
+| `toggle-entry` | `<Tab>` | `<Tab>` | Mark or unmark the highlighted entry |
+| `toggle-search-completed` | `<C-t>` | `<C-t>` | Search the loaded completed tasks too, or stop |
+| `accept-completion` | `<Tab>` | `<Tab>` | Insert the highlighted completion |

@@ -13,7 +13,10 @@ mod messages;
 pub mod palette;
 pub mod picker;
 pub mod prompt;
+mod quick_add;
 pub mod release;
+mod search;
+mod settings;
 pub mod style;
 pub mod task_form;
 pub mod text;
@@ -64,6 +67,9 @@ pub fn draw(frame: &mut Frame, state: &State) {
             Modal::WhichKey { prefix } => which_key::render(state, prefix, frame, body_area),
             Modal::Messages { scroll } => messages::render(state, *scroll, frame, body_area),
             Modal::Palette(palette) => palette::render(state, palette, frame, body_area),
+            Modal::Search(search) => search::render(state, search, frame, body_area),
+            Modal::Settings { scroll } => settings::render(state, *scroll, frame, body_area),
+            Modal::QuickAdd(quick_add) => quick_add::render(state, quick_add, frame, body_area),
         }
     }
     hints::render(state, frame, bar_area);

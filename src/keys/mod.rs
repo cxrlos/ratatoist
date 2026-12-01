@@ -32,17 +32,20 @@ pub enum Context {
     Browse,
     /// The Projects screen, ahead of [`Context::Browse`] there.
     Projects,
+    /// The Upcoming list, ahead of [`Context::List`] there.
+    Upcoming,
     /// An overlay such as the cheatsheet, which takes every key.
     Overlay,
 }
 
 impl Context {
-    pub const ALL: [Context; 6] = [
+    pub const ALL: [Context; 7] = [
         Context::Global,
         Context::List,
         Context::Detail,
         Context::Browse,
         Context::Projects,
+        Context::Upcoming,
         Context::Overlay,
     ];
 
@@ -54,6 +57,7 @@ impl Context {
             Context::Detail => "detail",
             Context::Browse => "browse",
             Context::Projects => "projects",
+            Context::Upcoming => "upcoming",
             Context::Overlay => "overlay",
         }
     }
@@ -71,6 +75,7 @@ impl Context {
             Context::Detail => "Task detail",
             Context::Browse => "Projects and Labels",
             Context::Projects => "Projects",
+            Context::Upcoming => "Upcoming",
             Context::Overlay => "Overlays",
         }
     }
@@ -103,6 +108,9 @@ pub fn screen_contexts(state: &State) -> Vec<Context> {
             vec![Context::Projects, Context::Browse, Context::Global]
         }
         (_, Pane::Browse) => vec![Context::Browse, Context::Global],
+        (Screen::Upcoming, Pane::Tasks) => {
+            vec![Context::Upcoming, Context::List, Context::Global]
+        }
         (_, Pane::Tasks) => vec![Context::List, Context::Global],
     }
 }

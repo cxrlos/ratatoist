@@ -93,6 +93,9 @@ fn modal_name(modal: &Modal) -> &'static str {
         Modal::Messages { .. } => "Messages",
         Modal::Form(_) => "Form",
         Modal::Prompt(_) => "Prompt",
+        Modal::Search(_) => "Search",
+        Modal::Settings { .. } => "Settings",
+        Modal::QuickAdd(_) => "QuickAdd",
     }
 }
 
