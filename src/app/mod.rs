@@ -5,6 +5,7 @@
 mod action;
 mod browse;
 mod confirm;
+mod date_input;
 mod deadline;
 mod effect;
 mod event;

@@ -1,5 +1,5 @@
 //! The one prompt every text input uses: a comment, and a task's content,
-//! description and due date. The add-task form's text rows draw the same
+//! description, due date and deadline. The add-task form's text rows draw the same
 //! input line.
 
 use super::{Modal, State, TextField};
@@ -13,6 +13,8 @@ pub enum PromptField {
     Description,
     /// A due string Todoist parses, as `tomorrow` or `every fri`.
     DueDate,
+    /// A deadline, read here as a day: see [`super::deadline`].
+    Deadline,
 }
 
 impl PromptField {
@@ -23,6 +25,7 @@ impl PromptField {
             PromptField::Content => "Content of",
             PromptField::Description => "Description of",
             PromptField::DueDate => "Due date of",
+            PromptField::Deadline => "Deadline of",
         }
     }
 
@@ -33,6 +36,7 @@ impl PromptField {
             PromptField::Content => "The task's title, Markdown kept as typed",
             PromptField::Description => "One line, kept as typed; empty clears it",
             PromptField::DueDate => "today, tomorrow, fri, Dec 3, every week or no date",
+            PromptField::Deadline => "2026-12-24, fri, +3d, +2w or clear",
         }
     }
 
@@ -42,7 +46,7 @@ impl PromptField {
             PromptField::Comment => "type a comment",
             PromptField::Content => "type the content",
             PromptField::Description => "type a description",
-            PromptField::DueDate => "type a date",
+            PromptField::DueDate | PromptField::Deadline => "type a date",
         }
     }
 
@@ -50,7 +54,10 @@ impl PromptField {
     pub fn verb(self) -> &'static str {
         match self {
             PromptField::Comment => "send",
-            PromptField::Content | PromptField::Description | PromptField::DueDate => "set",
+            PromptField::Content
+            | PromptField::Description
+            | PromptField::DueDate
+            | PromptField::Deadline => "set",
         }
     }
 
@@ -63,7 +70,7 @@ impl PromptField {
             PromptField::Comment => Some("A comment needs text"),
             PromptField::Content => Some("A task needs content"),
             PromptField::DueDate => Some("Type a date, or no date to clear it"),
-            PromptField::Description => None,
+            PromptField::Description | PromptField::Deadline => None,
         }
     }
 }
@@ -82,7 +89,7 @@ pub struct Prompt {
 
 /// Opens the prompt that writes `field` of the focused task. Content and
 /// description start with their current text and the cursor at the end; a
-/// comment and a due date start empty. Returns whether a task was focused.
+/// comment, a due date and a deadline start empty. Returns whether a task was focused.
 pub fn open_prompt(state: &mut State, field: PromptField) -> bool {
     let Some(task) = state.selected_task() else {
         return false;
@@ -90,7 +97,7 @@ pub fn open_prompt(state: &mut State, field: PromptField) -> bool {
     let text = match field {
         PromptField::Content => task.content.clone(),
         PromptField::Description => task.description.clone(),
-        PromptField::Comment | PromptField::DueDate => String::new(),
+        PromptField::Comment | PromptField::DueDate | PromptField::Deadline => String::new(),
     };
     let prompt = Prompt {
         field,

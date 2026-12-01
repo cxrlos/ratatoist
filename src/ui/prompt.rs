@@ -150,19 +150,21 @@ pub fn hint_line(state: &State, prompt: &Prompt, room: usize) -> Line<'static> {
     }
 }
 
-/// The due date in force for a due date prompt, as the list shows it, or
-/// `no date`; `None` for the other fields.
+/// The due date or deadline in force for its prompt, as the list shows it,
+/// or `no date` and `no deadline`; `None` for the other fields.
 fn now(state: &State, prompt: &Prompt) -> Option<String> {
-    if prompt.field != PromptField::DueDate {
-        return None;
+    let task = state.store.tasks.by_id(&prompt.task_id)?;
+    match prompt.field {
+        PromptField::DueDate => Some(task.due.as_ref().map_or_else(
+            || "no date".to_owned(),
+            |due| dates::format_due(due, state.today, state.now.time_zone(), state.theme()).text,
+        )),
+        PromptField::Deadline => Some(
+            task.deadline
+                .as_ref()
+                .and_then(|deadline| dates::format_deadline(deadline, state.today, state.theme()))
+                .map_or_else(|| "no deadline".to_owned(), |deadline| deadline.text),
+        ),
+        _ => None,
     }
-    let task = state
-        .store
-        .tasks
-        .iter()
-        .find(|task| task.id == prompt.task_id)?;
-    Some(task.due.as_ref().map_or_else(
-        || "no date".to_owned(),
-        |due| dates::format_due(due, state.today, state.now.time_zone(), state.theme()).text,
-    ))
 }

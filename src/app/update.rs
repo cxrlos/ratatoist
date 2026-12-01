@@ -23,7 +23,7 @@ use super::{
 };
 use crate::config_write::ThemeNotSaved;
 use crate::keys::{self, Key, Resolution};
-use crate::todoist::model::{Comment, Due, Task};
+use crate::todoist::model::{Comment, Deadline, Due, Task};
 use crate::todoist::sync::SyncCommand;
 use crate::todoist::{CompletedQuery, CompletedWindow};
 use crate::ui;
@@ -1029,6 +1029,16 @@ impl State {
         let field = prompt.field;
         match field {
             PromptField::Comment => self.submit_comment(text, effects),
+            PromptField::Deadline => match deadline::parse(&text, self.today) {
+                Ok(day) => {
+                    let day = day.map(|day| day.to_string()).unwrap_or_default();
+                    self.submit_field_edit(field, day, effects);
+                }
+                Err(reason) => {
+                    prompt.error = Some(reason);
+                    return;
+                }
+            },
             _ => self.submit_field_edit(field, text, effects),
         }
         self.cancel_input();
@@ -1211,6 +1221,20 @@ impl State {
                     t.description = value.clone();
                 }
                 serde_json::json!({ "id": task_id, "description": value })
+            }
+            // `value` is a `YYYY-MM-DD` day, or empty to clear it.
+            PromptField::Deadline => {
+                let deadline = (!value.is_empty()).then_some(Deadline {
+                    date: value,
+                    lang: None,
+                });
+                let sent = deadline
+                    .as_ref()
+                    .map(|deadline| serde_json::json!({ "date": deadline.date }));
+                if let Some(t) = self.store.tasks.by_id_mut(&task_id) {
+                    t.deadline = deadline;
+                }
+                serde_json::json!({ "id": task_id, "deadline": sent })
             }
             PromptField::Comment => return,
         };
