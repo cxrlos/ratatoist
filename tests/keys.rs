@@ -481,7 +481,7 @@ fn a_paste_outside_a_text_field_does_nothing() {
 }
 
 #[test]
-fn esc_in_a_prompt_or_the_form_sends_nothing() {
+fn esc_in_a_prompt_or_the_quick_add_line_sends_nothing() {
     for preset in Preset::ALL {
         let mut app = in_preset(preset);
         let add = match preset {
@@ -492,13 +492,16 @@ fn esc_in_a_prompt_or_the_form_sends_nothing() {
         send(&mut app, typed("Never mind"));
         let prompt = send(&mut app, [esc()]);
         send(&mut app, [add]);
-        send(&mut app, typed("Pay rent"));
-        send(&mut app, [press(KeyCode::Tab), press(KeyCode::Tab)]);
-        send(&mut app, typed("tomorrow"));
-        let form = send(&mut app, [esc()]);
+        send(&mut app, typed("Pay rent tomorrow"));
+        let line = send(&mut app, [esc()]);
 
         assert!(commands(&prompt).is_empty());
-        assert!(commands(&form).is_empty());
+        assert!(commands(&line).is_empty());
+        assert!(
+            !line
+                .iter()
+                .any(|effect| matches!(effect, Effect::QuickAdd { .. }))
+        );
         assert!(app.state().modals.is_empty());
         assert!(
             app.state()
