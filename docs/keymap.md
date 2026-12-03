@@ -54,10 +54,10 @@ While the quick-add line or a prompt is open, a character typed without Ctrl or 
 | `move-task` | `m` | `m` | Move the task to another project or section |
 | `edit-deadline` | `D` | `D` | Set or clear the deadline |
 | `edit-reminders` | `r` | `r` | List, add and remove the task's reminders |
-| `reschedule-today` | `tt` | `tt` | Move the due date to today |
-| `reschedule-tomorrow` | `tm` | `tm` | Move the due date to tomorrow |
-| `reschedule-next-week` | `tw` | `tw` | Move the due date to next Monday |
-| `reschedule-no-date` | `tn` | `tn` | Remove the due date |
+| `due-today` | `tt` | `tt` | Move the due date to today |
+| `due-tomorrow` | `tm` | `tm` | Move the due date to tomorrow |
+| `due-next-week` | `tw` | `tw` | Move the due date to next Monday |
+| `due-none` | `tn` | `tn` | Remove the due date |
 | `postpone-overdue` | `to` | `to` | Move every overdue task to today |
 | `toggle-fold` | `za`, `<Space>` | `<Space>` | Fold or unfold the focused row |
 | `open-all-folds` | `zR` | `zR` | Unfold every row |
@@ -92,10 +92,10 @@ While the quick-add line or a prompt is open, a character typed without Ctrl or 
 | `move-task` | `m` | `m` | Move the task to another project or section |
 | `edit-deadline` | `D` | `D` | Set or clear the deadline |
 | `edit-reminders` | `r` | `r` | List, add and remove the task's reminders |
-| `reschedule-today` | `tt` | `tt` | Move the due date to today |
-| `reschedule-tomorrow` | `tm` | `tm` | Move the due date to tomorrow |
-| `reschedule-next-week` | `tw` | `tw` | Move the due date to next Monday |
-| `reschedule-no-date` | `tn` | `tn` | Remove the due date |
+| `due-today` | `tt` | `tt` | Move the due date to today |
+| `due-tomorrow` | `tm` | `tm` | Move the due date to tomorrow |
+| `due-next-week` | `tw` | `tw` | Move the due date to next Monday |
+| `due-none` | `tn` | `tn` | Remove the due date |
 | `postpone-overdue` | `to` | `to` | Move every overdue task to today |
 
 ## Projects and Labels (`[keys.browse]`)

@@ -754,7 +754,7 @@ pub static ACTIONS: &[ActionSpec] = &[
     },
     ActionSpec {
         action: Action::Reschedule(RescheduleTo::Today),
-        id: "reschedule-today",
+        id: "due-today",
         description: "Move the due date to today",
         label: "due today",
         group: Group::Edit,
@@ -766,7 +766,7 @@ pub static ACTIONS: &[ActionSpec] = &[
     },
     ActionSpec {
         action: Action::Reschedule(RescheduleTo::Tomorrow),
-        id: "reschedule-tomorrow",
+        id: "due-tomorrow",
         description: "Move the due date to tomorrow",
         label: "due tomorrow",
         group: Group::Edit,
@@ -778,7 +778,7 @@ pub static ACTIONS: &[ActionSpec] = &[
     },
     ActionSpec {
         action: Action::Reschedule(RescheduleTo::NextWeek),
-        id: "reschedule-next-week",
+        id: "due-next-week",
         description: "Move the due date to next Monday",
         label: "due next Monday",
         group: Group::Edit,
@@ -790,7 +790,7 @@ pub static ACTIONS: &[ActionSpec] = &[
     },
     ActionSpec {
         action: Action::Reschedule(RescheduleTo::NoDate),
-        id: "reschedule-no-date",
+        id: "due-none",
         description: "Remove the due date",
         label: "no due date",
         group: Group::Edit,

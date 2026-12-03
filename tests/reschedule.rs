@@ -133,6 +133,20 @@ fn rejected() -> Value {
 }
 
 #[test]
+fn the_due_keys_are_named_for_the_due_date() {
+    use ratatoist::app::{Action, RescheduleTo};
+    for (id, to) in [
+        ("due-today", RescheduleTo::Today),
+        ("due-tomorrow", RescheduleTo::Tomorrow),
+        ("due-next-week", RescheduleTo::NextWeek),
+        ("due-none", RescheduleTo::NoDate),
+    ] {
+        let spec = ratatoist::keys::by_id(id).unwrap_or_else(|| panic!("no action {id}"));
+        assert_eq!(spec.action, Action::Reschedule(to), "{id}");
+    }
+}
+
+#[test]
 fn t_shows_which_key_with_the_reschedule_keys() {
     let mut app = app();
     keys(&mut app, "1t");
