@@ -81,10 +81,8 @@ fn app_at(columns: u16, rows: u16, state: State) -> App<TestBackend> {
     app
 }
 
-/// The app 140 columns wide: the six full tab titles, the sync indicator
-/// and the notice fit side by side.
 fn app(state: State) -> App<TestBackend> {
-    app_at(140, 36, state)
+    app_at(120, 36, state)
 }
 
 fn key(c: char) -> Event {
@@ -314,6 +312,31 @@ fn at_80_columns_the_notice_goes_before_the_sync_state() {
 
     assert!(!row.contains("available"));
     assert!(row.contains("synced"));
+    assert!(row.contains("[1] │ [2] Today │ [3] │ [4] │ [5] │ [6]"));
+}
+
+#[test]
+fn at_120_columns_the_notice_shows_beside_the_shortened_tabs() {
+    let row = synced_tab_row(120, 36, true);
+
+    assert!(row.contains("[1] │ [2] Today │ [3] │ [4] │ [5] │ [6]"));
+    assert!(row.contains(NOTICE));
+    assert!(row.contains("synced"));
+}
+
+#[test]
+fn at_120_columns_with_no_notice_the_tabs_keep_their_full_titles() {
+    let row = synced_tab_row(120, 36, false);
+
+    assert!(row.contains("[4] Projects │ [5] Filters & labels │ [6] Analytics"));
+}
+
+#[test]
+fn wide_enough_for_every_full_title_the_notice_shows_beside_them() {
+    let row = synced_tab_row(160, 36, true);
+
+    assert!(row.contains("[5] Filters & labels │ [6] Analytics"));
+    assert!(row.contains(NOTICE));
 }
 
 #[test]
@@ -569,7 +592,7 @@ async fn run_checking(base: &str, record: &Record) -> (App<TestBackend>, Scratch
     };
     let mut state = State::new(now());
     state.release = ReleaseState::new(true, Channel::CargoBin, cache.load());
-    let mut app = App::new(TestBackend::new(140, 36), state).unwrap();
+    let mut app = App::new(TestBackend::new(120, 36), state).unwrap();
     runtime::run_checking(
         &mut app,
         &FakeClient::new(),

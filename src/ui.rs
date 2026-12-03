@@ -50,7 +50,7 @@ pub fn draw(frame: &mut Frame, state: &State) {
     let tabs = text::fit_line(tab_line(state, titles), usize::from(tabs_area.width));
     frame.render_widget(Paragraph::new(tabs).style(style::muted(theme)), tabs_area);
     let indicator_width = render_sync_indicator(state, frame, tabs_area, tabs_width);
-    release::render_release_notice(state, frame, tabs_area, indicator_width);
+    release::render_release_notice(state, frame, tabs_area, tabs_width, indicator_width);
     render_body(state, frame, body_area);
     frame.render_widget(Paragraph::new(notice), notice_area);
 
@@ -105,18 +105,28 @@ fn render_body(state: &State, frame: &mut Frame, area: Rect) {
 }
 
 /// Every tab's title, as [`tab_title`] has it. When they do not fit in
-/// `width` beside the sync indicator, the tabs of the other screens show
-/// only their key, as `[2]`.
+/// `width` beside the sync indicator and the release notice, the tabs of
+/// the other screens show only their key, as `[2]`: the notice wins over
+/// the full titles. When even those do not fit beside the notice, it is
+/// left out and the full titles come back if they fit without it.
 fn tab_titles(state: &State, width: u16) -> [String; Screen::ALL.len()] {
     let full = Screen::ALL.map(|screen| tab_title(state, screen, false));
+    let short = Screen::ALL.map(|screen| tab_title(state, screen, screen != state.screen));
     let indicator = state
         .indicator()
         .map_or(0, |indicator| text::width(&indicator.text) + 2);
     let room = usize::from(width).saturating_sub(indicator);
-    if usize::from(titles_width(&full)) <= room {
-        return full;
+    let fits = |titles: &[String], room: usize| usize::from(titles_width(titles)) <= room;
+    if let Some(notice) = release::notice_text(state) {
+        let beside_notice = room.saturating_sub(text::width(&notice));
+        if fits(&full, beside_notice) {
+            return full;
+        }
+        if fits(&short, beside_notice) {
+            return short;
+        }
     }
-    Screen::ALL.map(|screen| tab_title(state, screen, screen != state.screen))
+    if fits(&full, room) { full } else { short }
 }
 
 /// The screen's title after the first key that shows it from here, as
