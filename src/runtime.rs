@@ -123,9 +123,6 @@ pub fn initial_state_from(
         idle_timeout_secs: ui.idle_timeout(),
     };
     apply_settings(&mut state);
-    if let Some(days) = config.upcoming_days {
-        state.upcoming_days = days;
-    }
     let mut lines = Vec::new();
     if config.theme.is_none()
         && let Some(name) = ui.theme.as_deref()
@@ -336,14 +333,15 @@ pub const CONFIG_HEADER: &str = "\
 # ratatoist settings. Every key, its values and its default:
 # https://github.com/cxrlos/ratatoist/blob/main/docs/config.md
 #
-# Saving applies the theme, icons, keys, wide-layout columns and idle
-# timeout at once; [updates] takes effect at the next start. A key with a
-# problem is reported in the settings (,) and its section keeps what was
-# in force.
+# Saving applies the theme, icons, keys, wide-layout columns, Upcoming's
+# days and idle timeout at once; [updates] takes effect at the next start.
+# A key with a problem is reported in the settings (,) and its section
+# keeps what was in force.
 #
 # [ui]
 # icons = \"unicode\"          # or \"nerd\", for a patched Nerd Font
 # wide-layout-columns = 120  # from this width on, the detail shows beside the list
+# upcoming-days = 14         # how many days Upcoming shows, 1 to 90
 #
 # [theme]
 # name = \"nord\"              # a built-in, or the name inside a themes/*.json file
@@ -1679,7 +1677,7 @@ mod tests {
         let files = files("config-live");
         let state = configured(&files.config, Some("[ui]\nicons = \"unicode\"\n"));
         let mut editor = FakeEditor::saving(Ok(
-            "[ui]\nicons = \"nerd\"\n[theme]\nname = \"nord\"\n[keys.global]\nquit = \"Q\"\n",
+            "[ui]\nicons = \"nerd\"\nupcoming-days = 21\n[theme]\nname = \"nord\"\n[keys.global]\nquit = \"Q\"\n",
         ));
 
         let (app, _) = drive_from(state, ",e", &mut editor, None).await;
@@ -1688,6 +1686,7 @@ mod tests {
         let state = app.state();
         assert_eq!(editor.opened.len(), 1);
         assert_eq!(state.icon_set, crate::ui::icons::IconSet::Nerd);
+        assert_eq!(state.upcoming_days, 21);
         assert_eq!(state.theme().name, "Nord");
         let quit = state
             .keymap
@@ -1750,7 +1749,7 @@ mod tests {
         let files = files("config-broken");
         let state = configured(
             &files.config,
-            Some("[ui]\nicons = \"nerd\"\n[sync]\nidle-timeout = 60\n"),
+            Some("[ui]\nicons = \"nerd\"\nupcoming-days = 21\n[sync]\nidle-timeout = 60\n"),
         );
         let mut editor =
             FakeEditor::saving(Ok("[ui]\nicons = \"sparkly\"\n[sync]\nidle-timeout = 90\n"));
@@ -1760,6 +1759,7 @@ mod tests {
 
         let state = app.state();
         assert_eq!(state.icon_set, crate::ui::icons::IconSet::Nerd);
+        assert_eq!(state.upcoming_days, 21);
         assert_eq!(state.idle_timeout_secs, 90);
         assert_eq!(state.settings.config.warnings.len(), 1);
         assert_eq!(

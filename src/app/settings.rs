@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use super::failure::{ErrorKind, Failure};
-use super::state::{DEFAULT_IDLE_TIMEOUT_SECS, DEFAULT_WIDE_LAYOUT_COLUMNS};
+use super::state::{DEFAULT_IDLE_TIMEOUT_SECS, DEFAULT_UPCOMING_DAYS, DEFAULT_WIDE_LAYOUT_COLUMNS};
 use super::{Effect, Modal, State};
 use crate::config::{Config, FILE};
 use crate::keys::Keymap;
@@ -81,6 +81,12 @@ pub const SETTINGS: &[SettingRow] = &[
         key: "wide-layout-columns",
         value: |state| state.wide_layout_columns.to_string(),
         source: |state| from_file(state.settings.config.wide_layout_columns.is_some()),
+    },
+    SettingRow {
+        section: "ui",
+        key: "upcoming-days",
+        value: |state| state.upcoming_days.to_string(),
+        source: |state| from_file(state.settings.config.upcoming_days.is_some()),
     },
     SettingRow {
         section: "theme",
@@ -228,8 +234,8 @@ pub(crate) fn scroll(state: &mut State, step: isize) -> bool {
 }
 
 /// Puts the settings of `state.settings` in force: the keys, icons, wide
-/// layout, idle timeout and theme, each from `config.toml`, else from
-/// `ui_settings.json`, else its default. Under `NO_COLOR` the theme stays
+/// layout, Upcoming's days, idle timeout and theme, each from
+/// `config.toml`, else from `ui_settings.json`, else its default. Under `NO_COLOR` the theme stays
 /// the colourless one.
 pub(crate) fn apply(state: &mut State) {
     let config = &state.settings.config;
@@ -239,6 +245,7 @@ pub(crate) fn apply(state: &mut State) {
     state.wide_layout_columns = config
         .wide_layout_columns
         .unwrap_or(DEFAULT_WIDE_LAYOUT_COLUMNS);
+    state.upcoming_days = config.upcoming_days.unwrap_or(DEFAULT_UPCOMING_DAYS);
     state.idle_timeout_secs = config
         .idle_timeout
         .map(|timeout| timeout.as_secs())
@@ -305,6 +312,7 @@ fn keep_broken_sections(new: &mut Config, old: &Config) {
             "ui" => {
                 new.icons = old.icons;
                 new.wide_layout_columns = old.wide_layout_columns;
+                new.upcoming_days = old.upcoming_days;
             }
             "theme" => new.theme.clone_from(&old.theme),
             "keys" => new.keys.clone_from(&old.keys),

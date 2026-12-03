@@ -22,6 +22,7 @@ const CONFIG: &str = "\
 [ui]
 icons = \"nerd\"
 wide-layout-columns = 140
+upcoming-days = 21
 colour = \"blue\"
 
 [keys]
@@ -114,6 +115,7 @@ fn every_documented_key_shows_with_its_value_and_source() {
     for (key, value, source) in [
         ("icons", "nerd", "config.toml"),
         ("wide-layout-columns", "140", "config.toml"),
+        ("upcoming-days", "21", "config.toml"),
         ("name", "dracula", "ui_settings.json"),
         ("preset", "standard", "config.toml"),
         ("overrides", "1 change", "config.toml"),
@@ -126,7 +128,7 @@ fn every_documented_key_shows_with_its_value_and_source() {
             "{key}: {row:?}"
         );
     }
-    assert_eq!(SETTINGS.len(), 7);
+    assert_eq!(SETTINGS.len(), 8);
 }
 
 #[test]
