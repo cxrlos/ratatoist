@@ -715,6 +715,7 @@ impl State {
                     form.project_id = project_id;
                 }
             }
+            Choice::Destination(destination) => move_task::move_to(self, destination, effects),
             // A multi-select picker marks labels; Enter applies them all.
             Choice::Label(_) => {}
             Choice::Theme(index) => {
@@ -732,7 +733,7 @@ impl State {
 
     /// Runs `change` on the task list, then focuses the task focused before
     /// when it is still visible, or the nearest row when it is not.
-    fn keep_focus(&mut self, change: impl FnOnce(&mut Self)) {
+    pub(crate) fn keep_focus(&mut self, change: impl FnOnce(&mut Self)) {
         let focused = self.selected_task().map(|task| task.id.clone());
         change(self);
         let position =

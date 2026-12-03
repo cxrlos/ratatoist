@@ -40,6 +40,7 @@ pub use event::Event;
 pub use failure::{ERROR_LOG_CAP, ErrorKind, ErrorLog, Failure, LoadError};
 pub use live::{LIVE_DEBOUNCE, LiveLink, POLL_INTERVAL};
 pub use modal::Modal;
+pub use move_task::Destination;
 pub use palette::{
     Palette, PaletteEntry, palette_can_step_down, palette_has_selection, palette_highlight,
     palette_matches,

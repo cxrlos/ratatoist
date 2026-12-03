@@ -1,5 +1,5 @@
 //! The one picker every choice uses: priority, sort, list filter, project,
-//! theme and a task's labels. A filterable list to
+//! theme, a task's labels and where to move it. A filterable list to
 //! choose one entry from, or in multi-select mode to mark any number of
 //! entries in: typing narrows it, the selection moves through what is
 //! left, and the first nine entries left can be picked (or toggled) by
@@ -8,6 +8,7 @@
 use std::collections::BTreeSet;
 
 use super::modal::Modal;
+use super::move_task::{self, Destination};
 use super::state::{ListFilter, Sort, State};
 use super::task_form::FormField;
 use super::{Effect, task_labels};
@@ -47,6 +48,8 @@ pub enum Choice {
     Theme(usize),
     /// A label, by name.
     Label(String),
+    /// Where to move a task.
+    Destination(Destination),
 }
 
 /// One choice: what the list shows and filters on, and what it stands for.
@@ -305,7 +308,8 @@ pub fn open_picker(state: &mut State, kind: PickerKind) {
                 .push(Modal::Picker(Picker::multi(kind, title, entries, marked)));
             return;
         }
-        PickerKind::Move | PickerKind::Reminders => return,
+        PickerKind::Move => move_task::entries(state),
+        PickerKind::Reminders => return,
     };
     state
         .modals

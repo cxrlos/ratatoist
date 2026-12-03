@@ -8,7 +8,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Padding, Paragraph};
 
 use super::{style, text};
-use crate::app::{Action, Choice, ListFilter, Picker, State};
+use crate::app::{Action, Choice, Destination, ListFilter, Picker, State};
 use crate::keys::{self, Context};
 
 /// The width the list asks for at least, so short entries leave room for
@@ -46,7 +46,7 @@ fn glyph(state: &State) -> impl Fn(&Choice) -> Option<Span<'static>> + '_ {
             Some(Span::styled(icons.overdue, theme.due_overdue()))
         }
         Choice::Filter(ListFilter::DueToday) => Some(Span::styled(icons.today, theme.due_today())),
-        Choice::Project(id) => state
+        Choice::Project(id) | Choice::Destination(Destination::Project(id)) => state
             .store
             .projects
             .iter()
@@ -59,7 +59,25 @@ fn glyph(state: &State) -> impl Fn(&Choice) -> Option<Span<'static>> + '_ {
                 };
                 Span::styled(icon, theme.project_dot(&project.color))
             }),
-        Choice::Filter(_) | Choice::Sort(_) | Choice::Theme(_) | Choice::Label(_) => None,
+        Choice::Filter(_)
+        | Choice::Sort(_)
+        | Choice::Theme(_)
+        | Choice::Label(_)
+        | Choice::Destination(Destination::Section(_)) => None,
+    }
+}
+
+/// How many levels an entry is indented: a project to move to by its depth
+/// in the Projects tree, a section one level under its project.
+fn depth(state: &State, choice: &Choice) -> usize {
+    match choice {
+        Choice::Destination(Destination::Project(id)) => state.project_depth(id),
+        Choice::Destination(Destination::Section(id)) => state
+            .store
+            .sections
+            .by_id(id)
+            .map_or(1, |section| state.project_depth(&section.project_id) + 1),
+        _ => 0,
     }
 }
 
@@ -121,6 +139,10 @@ fn render_with(
                     "[ ] "
                 };
                 spans.push(Span::styled(mark, style::accent(theme)));
+            }
+            let indent = depth(state, &entry.value);
+            if indent > 0 {
+                spans.push(Span::raw("  ".repeat(indent)));
             }
             if let Some(glyph) = glyph(&entry.value) {
                 spans.push(glyph);

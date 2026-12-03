@@ -827,3 +827,80 @@ async fn a_labels_edit_replaces_the_task_s_labels() {
     let task = items.iter().find(|t| t.id == "t-bulb").unwrap();
     assert_eq!(task.labels, ["errand", "deep-work"]);
 }
+
+#[tokio::test]
+async fn moving_a_task_to_a_project_takes_its_subtasks_and_makes_it_top_level() {
+    let client = demo::client(&now());
+
+    send(
+        &client,
+        "item_move",
+        json!({ "id": "t-samples", "project_id": "p-reading" }),
+    )
+    .await;
+
+    let items = full_sync(&client).await;
+    let find = |id: &str| items.iter().find(|t| t.id == id).unwrap();
+    let samples = find("t-samples");
+    assert_eq!(samples.project_id, "p-reading");
+    assert_eq!(samples.parent_id, None);
+    let last = items
+        .iter()
+        .filter(|t| t.project_id == "p-reading" && t.parent_id.is_none() && t.id != "t-samples")
+        .map(|t| t.child_order)
+        .max()
+        .unwrap();
+    assert!(samples.child_order > last);
+    let grout = find("t-grout");
+    assert_eq!(grout.project_id, "p-reading");
+    assert_eq!(grout.parent_id.as_deref(), Some("t-samples"));
+    assert_eq!(find("t-worktop").project_id, "p-kitchen");
+}
+
+#[tokio::test]
+async fn moving_a_task_to_a_section_takes_the_section_s_project() {
+    let client = demo::client(&now());
+
+    send(
+        &client,
+        "item_move",
+        json!({ "id": "t-tiles", "section_id": "s-running" }),
+    )
+    .await;
+
+    let items = full_sync(&client).await;
+    for id in ["t-tiles", "t-samples", "t-grout", "t-worktop"] {
+        let task = items.iter().find(|t| t.id == id).unwrap();
+        assert_eq!(task.project_id, "p-fitness", "{id}");
+        assert_eq!(task.section_id.as_deref(), Some("s-running"), "{id}");
+    }
+}
+
+#[tokio::test]
+async fn a_move_in_the_app_lasts_and_its_answer_settles_the_subtasks() {
+    let client = demo::client(&now());
+    let (mut app, _) = started(&client).await;
+    drive(&mut app, &client, [key('1'), key(':')]).await;
+    drive(&mut app, &client, "Pick the tiles".chars().map(key)).await;
+    drive(&mut app, &client, [press(KeyCode::Enter), key('m')]).await;
+    drive(&mut app, &client, "Reading".chars().map(key)).await;
+
+    let effects = drive(&mut app, &client, [press(KeyCode::Enter)]).await;
+
+    assert!(app.state().failures.is_empty());
+    let sent: Vec<&SyncCommand> = effects
+        .iter()
+        .filter_map(|e| match e {
+            Effect::SendCommands(commands) => Some(commands),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert_eq!(sent.len(), 1);
+    assert!(!app.state().is_pending(&sent[0].uuid));
+    drive(&mut app, &client, [key('R')]).await;
+    for id in ["t-tiles", "t-samples", "t-grout", "t-worktop"] {
+        let task = app.state().store.tasks.by_id(id).unwrap();
+        assert_eq!(task.project_id, "p-reading", "{id}");
+    }
+}

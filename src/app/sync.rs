@@ -33,15 +33,46 @@ pub enum OptimisticOp {
         project_id: String,
         before: Box<Project>,
     },
+    /// A move of `task_id`, which took its open subtasks along: `before`
+    /// holds each of them as it was, the moved task first.
+    TasksMoved {
+        task_id: String,
+        before: Vec<Task>,
+    },
 }
 
 impl OptimisticOp {
-    /// The task whose row a pending sync delta must not overwrite.
-    fn task(&self) -> Option<&str> {
+    /// The tasks whose rows a pending sync delta must not overwrite.
+    fn tasks(&self) -> Vec<&str> {
         match self {
-            OptimisticOp::TaskUpdated { task_id, .. } => Some(task_id),
-            OptimisticOp::TaskAdded { temp_id } => Some(temp_id),
-            OptimisticOp::CommentAdded { .. } | OptimisticOp::ProjectUpdated { .. } => None,
+            OptimisticOp::TaskUpdated { task_id, .. } => vec![task_id],
+            OptimisticOp::TaskAdded { temp_id } => vec![temp_id],
+            OptimisticOp::TasksMoved { before, .. } => {
+                before.iter().map(|task| task.id.as_str()).collect()
+            }
+            OptimisticOp::CommentAdded { .. } | OptimisticOp::ProjectUpdated { .. } => Vec::new(),
+        }
+    }
+
+    /// Whether the write holds the row of the task `id`.
+    fn holds(&self, id: &str) -> bool {
+        self.tasks().contains(&id)
+    }
+
+    /// The tasks as they were before the write.
+    fn snapshots(&self) -> &[Task] {
+        match self {
+            OptimisticOp::TaskUpdated { before, .. } => std::slice::from_ref(before),
+            OptimisticOp::TasksMoved { before, .. } => before,
+            _ => &[],
+        }
+    }
+
+    fn snapshots_mut(&mut self) -> &mut [Task] {
+        match self {
+            OptimisticOp::TaskUpdated { before, .. } => std::slice::from_mut(before),
+            OptimisticOp::TasksMoved { before, .. } => before,
+            _ => &mut [],
         }
     }
 }
@@ -159,26 +190,28 @@ impl State {
         Some((at.unwrap_or(self.pending_order.len()), op))
     }
 
-    /// The writes sent after the rolled-back `op`, to the same task or
-    /// project, now start from `op`'s snapshot: `op` never happened.
+    /// The writes sent after the rolled-back `op`, to the same tasks or
+    /// project, now start from `op`'s snapshots: `op` never happened.
     fn rebase_later_writes(&mut self, from: usize, op: &OptimisticOp) {
         for uuid in self.pending_order.iter().skip(from) {
-            match (self.temp_id_pending.get_mut(uuid), op) {
-                (
-                    Some(OptimisticOp::TaskUpdated { task_id, before }),
-                    OptimisticOp::TaskUpdated {
-                        task_id: rolled_back,
-                        before: snapshot,
-                    },
-                ) if task_id == rolled_back => before.clone_from(snapshot),
-                (
-                    Some(OptimisticOp::ProjectUpdated { project_id, before }),
-                    OptimisticOp::ProjectUpdated {
-                        project_id: rolled_back,
-                        before: snapshot,
-                    },
-                ) if project_id == rolled_back => before.clone_from(snapshot),
-                _ => {}
+            let Some(later) = self.temp_id_pending.get_mut(uuid) else {
+                continue;
+            };
+            for before in later.snapshots_mut() {
+                if let Some(snapshot) = op.snapshots().iter().find(|s| s.id == before.id) {
+                    before.clone_from(snapshot);
+                }
+            }
+            if let (
+                OptimisticOp::ProjectUpdated { project_id, before },
+                OptimisticOp::ProjectUpdated {
+                    project_id: rolled_back,
+                    before: snapshot,
+                },
+            ) = (later, op)
+                && project_id == rolled_back
+            {
+                before.clone_from(snapshot);
             }
         }
     }
@@ -271,7 +304,7 @@ impl State {
             self.websocket_url = user.websocket_url.clone();
         }
         let ops = &self.temp_id_pending;
-        let in_flight = |id: &str| !full && ops.values().any(|op| op.task() == Some(id));
+        let in_flight = |id: &str| !full && ops.values().any(|op| op.holds(id));
         let mut merged = self.store.merge(resp, in_flight);
         if let Some(before) = &merged.replaced_tasks {
             self.parked.clear();
@@ -289,7 +322,7 @@ impl State {
             // for a task still in flight.
             let ops = &self.temp_id_pending;
             self.pending_due
-                .retain(|id, _| ops.values().any(|op| op.task() == Some(id)));
+                .retain(|id, _| ops.values().any(|op| op.holds(id)));
         }
         for id in &merged.tasks {
             self.rolled_back.remove(id);
@@ -316,7 +349,7 @@ impl State {
     /// which Todoist does not know yet.
     fn keep_writes_in_flight(&mut self, before: &Table<Task>) {
         let ops = &self.temp_id_pending;
-        let held: HashSet<&str> = ops.values().filter_map(OptimisticOp::task).collect();
+        let held: HashSet<&str> = ops.values().flat_map(OptimisticOp::tasks).collect();
         for id in held {
             let Some(local) = before.by_id(id) else {
                 continue;
@@ -560,7 +593,7 @@ impl State {
                             refresh_comments_for = Some(task_id.clone());
                         }
                     }
-                    if let Some(task_id) = op.task() {
+                    for task_id in op.tasks() {
                         self.release_parked(task_id);
                     }
                 }
@@ -612,12 +645,12 @@ impl State {
             self.rolled_back_projects
                 .insert(project_id.clone(), failure.clone());
         }
-        let parked_for = op.task().map(str::to_owned);
+        let parked_for: Vec<String> = op.tasks().into_iter().map(str::to_owned).collect();
         if let Some(task_id) = self.revert_optimistic(op) {
             self.pending_due.remove(&task_id);
             self.rolled_back.insert(task_id, failure.clone());
         }
-        if let Some(task_id) = parked_for {
+        for task_id in parked_for {
             self.release_parked(&task_id);
         }
     }
@@ -625,11 +658,7 @@ impl State {
     /// Applies the state an incremental sync parked for `task_id`, once no
     /// write to it is in flight.
     fn release_parked(&mut self, task_id: &str) {
-        if self
-            .temp_id_pending
-            .values()
-            .any(|op| op.task() == Some(task_id))
-        {
+        if self.temp_id_pending.values().any(|op| op.holds(task_id)) {
             return;
         }
         if let Some(task) = self.parked.remove(task_id) {
@@ -670,6 +699,9 @@ impl State {
         };
         let content = match op {
             Some(OptimisticOp::TaskUpdated { before, .. }) => Some(before.content.clone()),
+            Some(OptimisticOp::TasksMoved { before, .. }) => {
+                before.first().map(|task| task.content.clone())
+            }
             _ => command_task(command)
                 .and_then(|id| self.store.tasks.by_id(id))
                 .map(|t| t.content.clone()),
@@ -711,6 +743,15 @@ impl State {
                     rename(task_id);
                     rename(&mut before.id);
                 }
+                OptimisticOp::TasksMoved { task_id, before } => {
+                    rename(task_id);
+                    for task in before {
+                        rename(&mut task.id);
+                        if let Some(parent) = &mut task.parent_id {
+                            rename(parent);
+                        }
+                    }
+                }
                 OptimisticOp::CommentAdded { task_id, .. } => rename(task_id),
                 OptimisticOp::TaskAdded { .. } | OptimisticOp::ProjectUpdated { .. } => {}
             }
@@ -738,6 +779,14 @@ impl State {
             OptimisticOp::TaskUpdated { task_id, before } => {
                 if let Some(t) = self.store.tasks.by_id_mut(&task_id) {
                     *t = *before;
+                }
+                Some(task_id)
+            }
+            OptimisticOp::TasksMoved { task_id, before } => {
+                for snapshot in before {
+                    if let Some(t) = self.store.tasks.by_id_mut(&snapshot.id) {
+                        *t = snapshot;
+                    }
                 }
                 Some(task_id)
             }

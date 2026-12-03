@@ -142,7 +142,7 @@ impl TodoistClient for DemoClient {
                 .iter()
                 .filter_map(|command| store.apply(command))
                 .collect();
-            let ids: Vec<&str> = request
+            let named: Vec<&str> = request
                 .commands
                 .iter()
                 .filter_map(|command| {
@@ -151,6 +151,8 @@ impl TodoistClient for DemoClient {
                 })
                 .chain(mapping.iter().map(|(_, real)| real.as_str()))
                 .collect();
+            // A move takes the subtasks along, so they changed too.
+            let ids: Vec<String> = named.iter().flat_map(|id| store.family(id)).collect();
             let touched: Vec<Value> = store
                 .list("items")
                 .iter()
@@ -275,6 +277,10 @@ impl Store {
                 }
                 None
             }
+            "item_move" => {
+                self.move_item(&id, args);
+                None
+            }
             "project_update" => {
                 merge(self.list("projects"), &id, args, &["id"]);
                 None
@@ -326,9 +332,8 @@ impl Store {
         true
     }
 
-    /// Completes the task `id` and, as Todoist does, every open subtask
-    /// under it.
-    fn close(&mut self, id: &str) {
+    /// The open task `id` and every open subtask under it, `id` first.
+    fn family(&mut self, id: &str) -> Vec<String> {
         let mut family = vec![id.to_owned()];
         let mut next = 0;
         while let Some(parent) = family.get(next).cloned() {
@@ -340,6 +345,52 @@ impl Store {
             );
             next += 1;
         }
+        family
+    }
+
+    /// Moves the task `id` to the project or section `args` names, as the
+    /// last top-level task there, with its subtasks, as `item_move` does.
+    fn move_item(&mut self, id: &str, args: &Value) {
+        let (project_id, section_id) = match args["section_id"].as_str() {
+            Some(section_id) => {
+                let project = self
+                    .list("sections")
+                    .iter()
+                    .find(|section| section["id"] == section_id)
+                    .map(|section| section["project_id"].clone());
+                let Some(project) = project else {
+                    return;
+                };
+                (project, json!(section_id))
+            }
+            None => match args["project_id"].as_str() {
+                Some(project_id) => (json!(project_id), Value::Null),
+                None => return,
+            },
+        };
+        let family = self.family(id);
+        let items = self.list("items");
+        let last = items.iter().filter_map(|i| i["child_order"].as_i64()).max();
+        for item in items.iter_mut() {
+            let Some(item_id) = item["id"].as_str() else {
+                continue;
+            };
+            if !family.iter().any(|member| member == item_id) {
+                continue;
+            }
+            if item_id == id {
+                item["parent_id"] = Value::Null;
+                item["child_order"] = json!(last.map_or(0, |order| order + 1));
+            }
+            item["project_id"] = project_id.clone();
+            item["section_id"] = section_id.clone();
+        }
+    }
+
+    /// Completes the task `id` and, as Todoist does, every open subtask
+    /// under it.
+    fn close(&mut self, id: &str) {
+        let family = self.family(id);
         let completed_at = self.timestamp();
         for id in family {
             let items = self.list("items");
