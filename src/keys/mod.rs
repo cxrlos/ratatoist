@@ -15,7 +15,7 @@ pub use registry::{
     spec,
 };
 
-use crate::app::{Modal, Pane, Screen, State};
+use crate::app::{Pane, Screen, State};
 
 /// Where a binding applies. Several contexts are active at once, most
 /// specific first, and the first one that binds a key wins.
@@ -84,15 +84,15 @@ impl Context {
 /// The contexts taking keys now, most specific first. An open which-key
 /// popup is ignored: it only waits for the rest of a chord from below it.
 pub fn active_contexts(state: &State) -> Vec<Context> {
-    let overlay = state
-        .modals
-        .iter()
-        .rev()
-        .find(|modal| !matches!(modal, Modal::WhichKey { .. }));
-    match overlay {
+    match active_overlay(state) {
         Some(_) => vec![Context::Overlay],
         None => screen_contexts(state),
     }
+}
+
+/// The kind of the overlay that takes keys now, under any which-key popup.
+pub fn active_overlay(state: &State) -> Option<OverlayKind> {
+    state.modals.iter().rev().find_map(OverlayKind::of)
 }
 
 /// The contexts of the screen and its focused pane under any overlay.

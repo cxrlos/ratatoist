@@ -387,7 +387,10 @@ fn paste(state: &mut State, text: &str) -> Update {
 /// Whether `key` runs a number pick that can run now.
 fn picks_by_number(state: &State, key: Key) -> bool {
     let contexts = keys::active_contexts(state);
-    match state.keymap.resolve(&contexts, &[key]) {
+    match state
+        .keymap
+        .resolve(&contexts, keys::active_overlay(state), &[key])
+    {
         Resolution::Action(action @ Action::PickNumber(_)) => {
             keys::spec(action).is_some_and(|spec| spec.availability(state).can_run())
         }
@@ -408,7 +411,8 @@ fn press(state: &mut State, key: Key) -> Update {
     keys.push(key);
 
     let contexts = keys::active_contexts(state);
-    let mut update = match state.keymap.resolve(&contexts, &keys) {
+    let overlay = keys::active_overlay(state);
+    let mut update = match state.keymap.resolve(&contexts, overlay, &keys) {
         Resolution::Action(action) => perform(state, action),
         Resolution::Prefix => {
             state.modals.push(Modal::WhichKey { prefix: keys });
