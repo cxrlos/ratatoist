@@ -216,6 +216,16 @@ fn on_a_project_s_list_the_line_adds_to_that_project() {
 }
 
 #[test]
+fn the_project_in_view_goes_before_the_description() {
+    let mut app = demo();
+    on_project(&mut app, "Home");
+    let (_, text) = add(&mut app, "Pack bag // passport");
+
+    assert_eq!(text, "Pack bag #Home // passport");
+    assert_eq!(tasks_named(&app, "Pack bag")[0].description, "passport");
+}
+
+#[test]
 fn on_the_inbox_the_line_goes_as_typed() {
     let mut app = demo();
     let (_, text) = add(&mut app, "Call mum");

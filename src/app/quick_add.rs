@@ -59,10 +59,7 @@ pub struct Parsed {
 pub fn parse(text: &str) -> Parsed {
     let mut parsed = Parsed::default();
     let spans = words(text);
-    let line_end = spans
-        .iter()
-        .find(|span| text[(*span).clone()].starts_with("//"))
-        .map_or(text.len(), |span| span.start);
+    let line_end = description_start(text, &spans);
     if line_end < text.len() {
         let description = text[line_end + 2..].trim();
         if !description.is_empty() {
@@ -96,6 +93,14 @@ pub fn parse(text: &str) -> Parsed {
     }
     parsed.content = content.join(" ");
     parsed
+}
+
+/// Where the `// description` of `text` starts, else its end.
+fn description_start(text: &str, spans: &[Range<usize>]) -> usize {
+    spans
+        .iter()
+        .find(|span| text[(*span).clone()].starts_with("//"))
+        .map_or(text.len(), |span| span.start)
 }
 
 /// One word the syntax reads.
@@ -460,10 +465,16 @@ pub(crate) fn submit(state: &mut State, effects: &mut Vec<Effect>) -> bool {
         .find(|p| p.is_inbox())
         .map(|p| p.id.clone());
     // Todoist adds a line without a project to the Inbox, so the project
-    // in view goes into the line it reads.
+    // in view goes into the line it reads, before any description.
     let sent = match (&preview.project.id, preview.project_typed) {
         (Some(id), false) if Some(id) != inbox.as_ref() => {
-            format!("{text} #{}", escape(&preview.project.name))
+            let (line, description) = text.split_at(description_start(&text, &words(&text)));
+            let project = format!("#{}", escape(&preview.project.name));
+            if description.is_empty() {
+                format!("{line} {project}")
+            } else {
+                format!("{line}{project} {description}")
+            }
         }
         _ => text.clone(),
     };
