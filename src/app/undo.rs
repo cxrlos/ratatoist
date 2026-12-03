@@ -162,8 +162,12 @@ pub(crate) fn undo(state: &mut State, effects: &mut Vec<Effect>) -> bool {
         writes.push(reversed);
         writes.extend(subtasks.iter().filter_map(|id| reopen(state, id)));
     }
+    state.notice = Some(if writes.is_empty() {
+        "Nothing was undone".to_owned()
+    } else {
+        format!("Undid: {undone}")
+    });
     state.send_unrecorded(writes, effects);
-    state.notice = Some(format!("Undid: {undone}"));
     state.keep_focus_on(focused, effects);
     true
 }
@@ -332,4 +336,40 @@ fn due_arg(due: Option<&Due>) -> Value {
         }
     }
     Value::Object(arg)
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::civil::date;
+    use jiff::tz::TimeZone;
+
+    use super::*;
+
+    #[test]
+    fn an_entry_with_no_inverse_says_nothing_was_undone_and_leaves_the_stack() {
+        let now = date(2026, 11, 23)
+            .at(9, 0, 0, 0)
+            .to_zoned(TimeZone::UTC)
+            .unwrap();
+        let mut state = State::new(now);
+        state.undo_stack.push(UndoEntry {
+            writes: vec![UndoWrite {
+                uuid: "u1".to_owned(),
+                action: "complete \"Buy oat milk\"".to_owned(),
+                r#type: "item_close".to_owned(),
+                fields: Vec::new(),
+                subtasks: Vec::new(),
+                accepted: Some(OptimisticOp::ReminderAdded {
+                    temp_id: "r1".to_owned(),
+                }),
+            }],
+        });
+        let mut effects = Vec::new();
+
+        undo(&mut state, &mut effects);
+
+        assert!(effects.is_empty(), "{effects:?}");
+        assert_eq!(state.notice.as_deref(), Some("Nothing was undone"));
+        assert!(state.undo_stack.is_empty());
+    }
 }
