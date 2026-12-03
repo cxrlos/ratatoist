@@ -9,7 +9,6 @@
 
 use std::collections::HashSet;
 
-use super::filters::FilterList;
 use super::prompt::{PromptField, open_prompt_on_many};
 use super::state::{Pane, Screen};
 use super::sync::{OptimisticOp, new_uuid};
@@ -34,7 +33,9 @@ struct ListId {
     browsing: bool,
     project: Option<String>,
     label: Option<String>,
-    filter: Option<FilterList>,
+    /// The filter list's saved filter and title, never its results, so a
+    /// query running again keeps the marks.
+    filter: Option<(Option<String>, String)>,
 }
 
 impl ListId {
@@ -44,7 +45,10 @@ impl ListId {
             browsing: state.active_pane == Pane::Browse,
             project: state.list_project().map(|project| project.id.clone()),
             label: state.opened_label.clone(),
-            filter: state.filter_list.clone(),
+            filter: state
+                .filter_list
+                .as_ref()
+                .map(|list| (list.filter_id.clone(), list.title.clone())),
         }
     }
 }

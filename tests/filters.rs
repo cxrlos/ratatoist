@@ -529,3 +529,24 @@ async fn a_refused_query_at_120x36() {
 async fn a_refused_query_at_80x24() {
     assert_snapshot!(refused_query(80, 24).await.backend());
 }
+
+#[tokio::test]
+async fn marks_on_a_filter_list_survive_its_query_running_again() {
+    let client = demo::client(&now());
+    let mut app = sized(120, 36);
+    open_filter(&mut app, &client, "Focus").await;
+    send(&mut app, [key('V')]);
+    assert_eq!(app.state().selection.len(), 1);
+
+    let delta: SyncResponse = serde_json::from_value(json!({
+        "full_sync": false,
+        "sync_token": "next",
+        "items": [{ "id": "t-new", "content": "A new task", "project_id": "p-inbox" }],
+    }))
+    .unwrap();
+    let rerun = send(&mut app, [Event::Synced(Ok(Box::new(delta)))]);
+    assert_eq!(fetches(&rerun).len(), 1);
+    send(&mut app, answers(&client, &rerun).await);
+
+    assert_eq!(app.state().selection.len(), 1);
+}
