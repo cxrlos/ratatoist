@@ -36,5 +36,5 @@ expression: app.backend()
 "┃                                                                      ┃│                                              │"
 "┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛└──────────────────────────────────────────────┘"
 " Move │ Down/Up move                                                                                                    "
-" Do   │ Enter choose │ Esc close                                                                                        "
+" Do   │ Enter add    │ Esc close                                                                                        "
 "                                                                                                                        "

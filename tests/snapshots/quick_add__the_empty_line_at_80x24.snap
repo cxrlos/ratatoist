@@ -24,5 +24,5 @@ expression: drawn(&app)
 "│                                                                              │"
 "└──────────────────────────────────────────────────────────────────────────────┘"
 " Move │ Down/Up move                                                            "
-" Do   │ Enter add    │ Esc close                                                "
+" Do   │ Enter add    │ Esc close │ Tab insert                                   "
 "                                                                                "
