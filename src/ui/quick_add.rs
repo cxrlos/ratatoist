@@ -37,13 +37,7 @@ pub fn render(state: &State, quick_add: &QuickAdd, frame: &mut Frame, area: Rect
     let list = completions(state);
     let mut keys = Vec::new();
     if !list.is_empty() {
-        // The keymap credits a key shared with `toggle-entry` to that row,
-        // which runs the completion over the line.
-        let mut insert = confirm::keys(state, &[Action::AcceptCompletion], "insert");
-        if insert.is_empty() {
-            insert = confirm::keys(state, &[Action::ToggleEntry], "insert");
-        }
-        keys.push(insert);
+        keys.push(confirm::keys(state, &[Action::AcceptCompletion], "insert"));
     }
     keys.push(confirm::keys(state, &[Action::Accept], "add"));
     keys.push(confirm::keys(state, &[Action::Close], "close"));
