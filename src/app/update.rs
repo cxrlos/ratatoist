@@ -455,12 +455,16 @@ fn press(state: &mut State, key: Key) -> Update {
 pub fn perform(state: &mut State, action: Action) -> Update {
     let mut effects = Vec::new();
     let redraw = state.perform(action, &mut effects);
+    selection::follow_list(state);
     Update { redraw, effects }
 }
 
 impl State {
     /// Runs `action`; whether the screen changed.
     fn perform(&mut self, action: Action, effects: &mut Vec<Effect>) -> bool {
+        if let Some(redraw) = selection::perform(self, action, effects) {
+            return redraw;
+        }
         if quick_add::waits_for_id(self, action) {
             return false;
         }
@@ -761,6 +765,9 @@ impl State {
         }
         self.modals.pop();
         match choice {
+            Choice::Priority(priority) if selection::edits_marked(self) => {
+                selection::set_priority(self, priority, effects);
+            }
             Choice::Priority(priority) => self.apply_priority(priority.api(), effects),
             Choice::Sort(sort) => {
                 info!(sort = sort.label(), "sort changed");
@@ -1086,6 +1093,9 @@ impl State {
                 }
             },
             PromptField::FilterQuery => filters::submit(self, &text, effects),
+            PromptField::DueDate if prompt.task_id.is_empty() => {
+                selection::set_due(self, &text, effects);
+            }
             PromptField::Reminder => {
                 let task_id = prompt.task_id.clone();
                 if let Err(reason) = reminders::add(self, &task_id, &text, effects) {

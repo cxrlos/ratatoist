@@ -139,7 +139,11 @@ pub fn pane_block(
 /// or one muted sentence when it is empty.
 fn render_list(state: &State, frame: &mut Frame, area: Rect, focus: Focus) {
     let theme = state.theme();
-    let block = pane_block(state.list_title(), area, focus, theme);
+    let title = match state.selection.len() {
+        0 => state.list_title(),
+        marked => format!("{} · {marked} selected", state.list_title()),
+    };
+    let block = pane_block(title, area, focus, theme);
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let rows = state.list_rows();
@@ -389,11 +393,15 @@ fn nested_content_line(
 ) -> Line<'static> {
     let theme = state.theme();
     let muted = style::muted(theme);
-    let lead = if nests && !task.checked && state.has_children(&task.id) {
+    let marked = state.selection.contains(&task.id);
+    let lead = if marked {
+        icons.marked
+    } else if nests && !task.checked && state.has_children(&task.id) {
         icons.fold(!state.is_collapsed(&task.id))
     } else {
         icons.check(task.checked)
     };
+    let lead_style = if marked { theme.marked_task() } else { muted };
     let content_style = if state.rollback_reason(&task.id).is_some() {
         style::error(theme)
     } else if task.checked {
@@ -405,7 +413,7 @@ fn nested_content_line(
     };
     let mut spans = vec![
         Span::raw("  ".repeat(depth)),
-        Span::styled(format!("{lead} "), muted),
+        Span::styled(format!("{lead} "), lead_style),
         Span::styled(task.content.clone(), content_style),
     ];
     if task.checked {

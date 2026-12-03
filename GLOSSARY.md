@@ -62,6 +62,10 @@ _Avoid_: note (the Sync API's name for it), reply, annotation
 What was done to a task or a project and by whom, newest first, as Todoist keeps it (`GET /activities`): a task's in the Activity section of its detail, a project's in the overlay `A` opens. Each line is one event.
 _Avoid_: history (the messages log keeps that off), audit log, changelog
 
+**Marked task**:
+A task the user picked with `V` on the list on screen, so completing, the priority, the labels, the due date and moving change it together with every other marked task. Marks last until they are cleared, an edit is sent or another list shows.
+_Avoid_: checked task (a completed one), Vim range
+
 ## Organizing
 
 **Project**:

@@ -10,7 +10,7 @@ use super::state::{Pane, State, SyncHealth};
 use super::store::{Store, Table};
 use super::undo::UndoEntry;
 use super::view::{cycles, parents};
-use super::{Effect, activity};
+use super::{Effect, activity, selection};
 use crate::todoist::model::{Folder, Project, Reminder, Task, UserInfo};
 use crate::todoist::sync::{SyncCommand, SyncCommandResult, SyncRequest, SyncResponse};
 use crate::todoist::{ClientError, CompletedQuery};
@@ -438,6 +438,7 @@ impl State {
             self.comments = updated.clone();
         }
         self.report_cycles();
+        selection::merged(self, full);
 
         self.take_sync_token(token);
         self.last_sync_at = Some(self.now.clone());
@@ -583,6 +584,7 @@ impl State {
         self.parked.clear();
         self.undo_stack.clear();
         activity::clear(self);
+        selection::clear(self);
         self.loading = true;
         self.selected_task = 0;
         let request = full_sync_request();
@@ -921,6 +923,7 @@ impl State {
         self.parked.clear();
         self.undo_stack.clear();
         activity::clear(self);
+        selection::clear(self);
         let request = full_sync_request();
         self.sync_token = request.sync_token.clone();
         // Written with token `*`, the cache is deleted: what it holds may be

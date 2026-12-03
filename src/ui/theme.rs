@@ -365,6 +365,11 @@ impl Theme {
         self.normal_text()
     }
 
+    /// The glyph of a marked task.
+    pub fn marked_task(&self) -> Style {
+        self.active_title()
+    }
+
     /// The focused row of a pane without focus: bold, not reversed.
     pub fn unfocused_selection(&self) -> Style {
         Style::new().add_modifier(Modifier::BOLD)

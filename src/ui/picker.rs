@@ -138,6 +138,8 @@ fn render_with(
             if picker.is_multi() {
                 let mark = if picker.is_marked(*index) {
                     "[x] "
+                } else if picker.is_partial(*index) {
+                    "[-] "
                 } else {
                     "[ ] "
                 };

@@ -644,7 +644,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         contexts: PANES,
         overlays: &[],
         default_keys: &[&[Key::char('x')]],
-        available: has_focused_task,
+        available: has_task_or_marks,
     },
     ActionSpec {
         action: Action::AddTask,
@@ -656,7 +656,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         contexts: PANES,
         overlays: &[],
         default_keys: &[&[Key::char('a')]],
-        available: always,
+        available: nothing_marked,
     },
     ActionSpec {
         action: Action::Edit(Editable::Priority),
@@ -668,7 +668,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         contexts: PANES,
         overlays: &[],
         default_keys: &[&[Key::char('p')]],
-        available: has_focused_task,
+        available: has_task_or_marks,
     },
     ActionSpec {
         action: Action::Edit(Editable::DueDate),
@@ -680,7 +680,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         contexts: PANES,
         overlays: &[],
         default_keys: &[&[Key::char('d')], &[Key::char('t'), Key::char('d')]],
-        available: has_focused_task,
+        available: has_task_or_marks,
     },
     ActionSpec {
         action: Action::Edit(Editable::Content),
@@ -692,7 +692,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         contexts: PANES,
         overlays: &[],
         default_keys: &[&[Key::char('e')]],
-        available: has_focused_task,
+        available: edits_one_task,
     },
     ActionSpec {
         action: Action::Edit(Editable::Description),
@@ -704,7 +704,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         contexts: PANES,
         overlays: &[],
         default_keys: &[&[Key::char('E')]],
-        available: has_focused_task,
+        available: edits_one_task,
     },
     ActionSpec {
         action: Action::Comment,
@@ -716,7 +716,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         contexts: PANES,
         overlays: &[],
         default_keys: &[&[Key::char('c')]],
-        available: has_focused_task,
+        available: edits_one_task,
     },
     ActionSpec {
         action: Action::Edit(Editable::Labels),
@@ -728,7 +728,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         contexts: PANES,
         overlays: &[],
         default_keys: &[&[Key::char('L')]],
-        available: has_focused_task,
+        available: has_task_or_marks,
     },
     ActionSpec {
         action: Action::MoveTask,
@@ -740,7 +740,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         contexts: PANES,
         overlays: &[],
         default_keys: &[&[Key::char('m')]],
-        available: has_focused_task,
+        available: has_task_or_marks,
     },
     ActionSpec {
         action: Action::Edit(Editable::Deadline),
@@ -752,7 +752,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         contexts: PANES,
         overlays: &[],
         default_keys: &[&[Key::char('D')]],
-        available: has_focused_task,
+        available: edits_one_task,
     },
     ActionSpec {
         action: Action::EditReminders,
@@ -764,7 +764,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         contexts: PANES,
         overlays: &[],
         default_keys: &[&[Key::char('r')]],
-        available: app::can_edit_reminders,
+        available: |state| nothing_marked(state) && app::can_edit_reminders(state),
     },
     ActionSpec {
         action: Action::Reschedule(RescheduleTo::Today),
@@ -952,7 +952,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         description: "Mark or unmark the focused task",
         label: "mark / unmark",
         group: Group::Screen,
-        hint: None,
+        hint: views("mark"),
         contexts: SELECTION,
         overlays: &[],
         default_keys: &[&[Key::char('V')], &[Key::char(' ')]],
@@ -964,7 +964,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         description: "Unmark every task",
         label: "unmark all",
         group: Group::Screen,
-        hint: None,
+        hint: does("unmark all"),
         contexts: SELECTION,
         overlays: &[],
         default_keys: &[&[Key::named(KeyCode::Esc)]],
@@ -1377,6 +1377,23 @@ fn has_focused_task(state: &State) -> bool {
         && state
             .selected_task()
             .is_some_and(|task| !app::is_being_added(state, &task.id))
+}
+
+/// Whether a task edit that can apply to many tasks has tasks to apply
+/// to: the marked ones, or else the focused task.
+fn has_task_or_marks(state: &State) -> bool {
+    !state.selection.is_empty() || has_focused_task(state)
+}
+
+/// Whether nothing is marked, so the edits of one task can run.
+fn nothing_marked(state: &State) -> bool {
+    state.selection.is_empty()
+}
+
+/// Whether an edit of one task alone can run: a task is focused and none
+/// is marked.
+fn edits_one_task(state: &State) -> bool {
+    nothing_marked(state) && has_focused_task(state)
 }
 
 /// Whether the Projects tree focuses a project.

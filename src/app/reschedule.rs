@@ -8,17 +8,43 @@ use serde_json::{Map, Value, json};
 
 use super::sync::{OptimisticOp, new_uuid};
 use super::view::is_open;
-use super::{Effect, RescheduleTo, State, is_being_added};
+use super::{Effect, RescheduleTo, State, is_being_added, selection};
 use crate::todoist::model::{Due, Task};
 use crate::todoist::sync::SyncCommand;
 use crate::ui::dates::DueBucket;
 
 /// Whether the focused task can be rescheduled now: it is open, and not
-/// still waiting for its id from a quick add.
+/// still waiting for its id from a quick add. While tasks are marked,
+/// whether any of them is open.
 pub fn can_reschedule(state: &State) -> bool {
+    if !state.selection.is_empty() {
+        return selection::any_open(state);
+    }
     state
         .selected_task()
         .is_some_and(|task| is_open(task) && !is_being_added(state, &task.id))
+}
+
+/// Moves the due date of each open task of `tasks` not already due on the
+/// day `to` names, at once, with the writes that tell Todoist.
+pub(crate) fn writes(
+    state: &mut State,
+    tasks: Vec<Task>,
+    to: RescheduleTo,
+) -> Vec<(SyncCommand, Option<OptimisticOp>)> {
+    let day = target_day(to, state.today);
+    let moving: Vec<Task> = tasks
+        .into_iter()
+        .filter(is_open)
+        .filter(|task| day.is_some() != task.due.is_some() || day != state.due_day(task))
+        .collect();
+    moving
+        .into_iter()
+        .map(|task| {
+            let (command, op) = move_due(state, task, day);
+            (command, Some(op))
+        })
+        .collect()
 }
 
 /// Moves the focused task's due date to `to`, keeping the focus on it

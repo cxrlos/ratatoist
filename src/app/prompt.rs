@@ -122,3 +122,18 @@ pub(crate) fn open_prompt_on(state: &mut State, field: PromptField, task_id: &st
     state.modals.push(Modal::Prompt(prompt));
     true
 }
+
+/// Opens the prompt that writes `field` of every marked task, titled for
+/// `subject` (as `3 tasks`), empty. It names no task, so the detail never
+/// draws it in place and it shows no value in force.
+pub(crate) fn open_prompt_on_many(state: &mut State, field: PromptField, subject: &str) -> bool {
+    state.edit_task = None;
+    state.input = TextField::default();
+    state.modals.push(Modal::Prompt(Prompt {
+        field,
+        task_id: String::new(),
+        subject: subject.to_owned(),
+        error: None,
+    }));
+    true
+}
