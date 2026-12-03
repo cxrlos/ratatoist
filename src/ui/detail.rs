@@ -1,5 +1,5 @@
 //! A task's detail: its content, the field block, the description, its
-//! subtasks, the comments and where it lives. Built as lines already
+//! subtasks, the comments, the activity log and where it lives. Built as lines already
 //! wrapped to the pane, so scrolling counts real rows. A prompt editing the
 //! task draws in place of the field it edits.
 
@@ -12,8 +12,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use super::list::{self, Focus};
-use super::{dates, prompt, style, text};
-use crate::app::{Prompt, PromptField, State};
+use super::{activity, dates, prompt, style, text};
+use crate::app::{Prompt, PromptField, State, plan_has_activity};
+use crate::todoist::ActivityObject;
 use crate::todoist::model::{Comment, Priority, Task};
 
 /// The width of the muted field names, as `Priority  `.
@@ -207,6 +208,15 @@ fn build(
             lines.push(Line::default());
         }
         lines.extend(comment_lines(state, comment, width));
+    }
+
+    // Only what was loaded, or why nothing will be: a detail that follows
+    // the focus asks for nothing.
+    let subject = ActivityObject::Task(task.id.clone());
+    if !plan_has_activity(state) || state.activity.log(&subject).is_some() {
+        lines.push(Line::default());
+        lines.push(Line::styled("Activity", bold));
+        lines.extend(activity::lines(state, &subject, room));
     }
 
     lines.push(Line::default());

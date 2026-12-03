@@ -15,8 +15,8 @@ use serde_json::{Value, json};
 use super::model::{Comment, CompletedStats, CompletedTasksResponse, Task, UserInfo};
 use super::sync::{SyncCommand, SyncRequest, SyncResponse};
 use super::{
-    ActivityPage, ActivityQuery, ClientError, CompletedQuery, FakeClient, LiveMessage,
-    TodoistClient,
+    ActivityObject, ActivityPage, ActivityQuery, ClientError, CompletedQuery, FakeClient,
+    LiveMessage, TodoistClient,
 };
 
 /// The moment tests build and render the demo account at: Monday
@@ -27,6 +27,8 @@ const USER: &str = "u-mara";
 const TEO: &str = "u-teo";
 const INES: &str = "u-ines";
 const INBOX: &str = "p-inbox";
+/// How many events `GET /activities` answers per page.
+const ACTIVITY_PAGE: usize = 50;
 
 /// The account as Todoist's v1 response bodies.
 #[derive(Debug, Clone, PartialEq)]
@@ -227,8 +229,25 @@ impl TodoistClient for DemoClient {
         decode(body)
     }
 
-    async fn activities(&self, _query: ActivityQuery) -> Result<ActivityPage, ClientError> {
-        Ok(ActivityPage::default())
+    async fn activities(&self, query: ActivityQuery) -> Result<ActivityPage, ClientError> {
+        let events = self.store().activities(&query.object);
+        let start = query
+            .cursor
+            .as_deref()
+            .and_then(|cursor| cursor.strip_prefix("demo."))
+            .and_then(|offset| offset.parse().ok())
+            .unwrap_or(0);
+        let page: Vec<Value> = events
+            .iter()
+            .skip(start)
+            .take(ACTIVITY_PAGE)
+            .cloned()
+            .collect();
+        let next = start + page.len();
+        Ok(ActivityPage {
+            events: decode(Value::Array(page))?,
+            next_cursor: (next < events.len()).then(|| format!("demo.{next}")),
+        })
     }
 
     fn live_events(&self, url: &str) -> impl Stream<Item = LiveMessage> + Send + 'static {
@@ -241,6 +260,97 @@ fn decode<T: DeserializeOwned>(body: Value) -> Result<T, ClientError> {
 }
 
 impl Store {
+    /// `object`'s activity log, newest first, as `GET /activities` bodies:
+    /// each task added, each comment, each completed task added and
+    /// completed, and two scripted changes (a due date moved, a task moved
+    /// to the Inbox). A task's log has its own events, its subtasks' and
+    /// its comments'; a project's, those of everything in it.
+    fn activities(&self, object: &ActivityObject) -> Vec<Value> {
+        let at = Dates {
+            today: self.today,
+            zone: self.zone.clone(),
+        };
+        let sync = &self.account.sync;
+        let entries = |value: &Value| value.as_array().cloned().unwrap_or_default();
+        let items = entries(&sync["items"]);
+        let completed = entries(&self.account.completed["items"]);
+        let event = |item: &Value, object_type: &str, event_type: &str, date: &Value| {
+            json!({
+                "object_type": object_type,
+                "object_id": item["id"],
+                "event_type": event_type,
+                "event_date": date,
+                "parent_project_id": item["project_id"],
+                "parent_item_id": null,
+                "initiator_id": null,
+                "extra_data": { "content": item["content"] },
+                "parent_id": item["parent_id"],
+            })
+        };
+        let mut events = Vec::new();
+        for item in &items {
+            events.push(event(item, "item", "added", &item["added_at"]));
+        }
+        for item in &completed {
+            events.push(event(item, "item", "added", &item["added_at"]));
+            events.push(event(item, "item", "completed", &item["completed_at"]));
+        }
+        for note in entries(&sync["notes"]) {
+            let task = items.iter().find(|item| item["id"] == note["item_id"]);
+            events.push(json!({
+                "object_type": "note",
+                "object_id": note["id"],
+                "event_type": "added",
+                "event_date": note["posted_at"],
+                "parent_project_id": task.map_or(Value::Null, |task| task["project_id"].clone()),
+                "parent_item_id": note["item_id"],
+                "initiator_id": note["posted_uid"],
+                "extra_data": { "content": note["content"] },
+            }));
+        }
+        let scripted = [
+            (
+                "t-plumber",
+                "updated",
+                at.timestamp(-1, "18:20"),
+                json!({ "last_due_date": at.day(-1), "due_date": at.day(0) }),
+            ),
+            (
+                "t-library",
+                "moved",
+                at.timestamp(-3, "12:00"),
+                json!({ "source_project_id": "p-home", "destination_project_id": INBOX }),
+            ),
+        ];
+        for (id, event_type, date, extra) in scripted {
+            if let Some(item) = items.iter().find(|item| item["id"] == id) {
+                let mut scripted = event(item, "item", event_type, &json!(date));
+                if let (Some(into), Some(from)) =
+                    (scripted["extra_data"].as_object_mut(), extra.as_object())
+                {
+                    into.extend(from.clone());
+                }
+                events.push(scripted);
+            }
+        }
+        events.retain(|event| match object {
+            ActivityObject::Task(id) => {
+                event["object_id"] == id.as_str()
+                    || event["parent_item_id"] == id.as_str()
+                    || event["parent_id"] == id.as_str()
+            }
+            ActivityObject::Project(id) => event["parent_project_id"] == id.as_str(),
+        });
+        events.sort_by(|a, b| {
+            let date = |event: &Value| event["event_date"].as_str().unwrap_or_default().to_owned();
+            date(b).cmp(&date(a))
+        });
+        for (id, event) in events.iter_mut().enumerate() {
+            event["id"] = json!(id + 1);
+        }
+        events
+    }
+
     /// Applies `command` to the account, returning the temp id mapping it
     /// creates, if any. Commands the demo does not model change nothing.
     fn apply(&mut self, command: &SyncCommand) -> Option<(String, String)> {

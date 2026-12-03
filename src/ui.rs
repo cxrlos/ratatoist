@@ -253,6 +253,17 @@ pub fn analytics_rows(state: &State, viewport: Size) -> u16 {
     analytics::rows(body_area(state, viewport))
 }
 
+/// How many rows the activity overlay on top scrolls before its last row
+/// shows, on a terminal of `viewport`; 0 when it is not on top.
+pub fn activity_max_scroll(state: &State, viewport: Size) -> u16 {
+    match state.top_modal() {
+        Some(Modal::Activity(overlay)) => {
+            activity::max_scroll(state, overlay, body_area(state, viewport))
+        }
+        _ => 0,
+    }
+}
+
 /// How many rows the settings overlay scrolls before its last row shows,
 /// on a terminal of `viewport`.
 pub fn settings_max_scroll(state: &State, viewport: Size) -> u16 {

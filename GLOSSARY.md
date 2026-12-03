@@ -58,6 +58,10 @@ _Avoid_: done, closed, checked (the API's field, not a word for the UI), archive
 A note attached to a task, with optional attachment, written by the user or a collaborator.
 _Avoid_: note (the Sync API's name for it), reply, annotation
 
+**Activity log**:
+What was done to a task or a project and by whom, newest first, as Todoist keeps it (`GET /activities`): a task's in the Activity section of its detail, a project's in the overlay `A` opens. Each line is one event.
+_Avoid_: history (the messages log keeps that off), audit log, changelog
+
 ## Organizing
 
 **Project**:

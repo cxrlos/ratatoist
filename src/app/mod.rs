@@ -39,7 +39,10 @@ mod update;
 mod view;
 
 pub use action::{Action, Editable, RescheduleTo};
-pub use activity::{ActivityOverlay, ActivityState, can_load_older_activity, can_show_activity};
+pub use activity::{
+    ActivityLog, ActivityOverlay, ActivityState, can_load_older_activity, can_show_activity,
+    on_screen as activity_on_screen, plan_activity_days, plan_has_activity,
+};
 pub use analytics::AnalyticsState;
 pub use browse::{LabelRow, TreeItem, TreeRow};
 pub use compose::Writing;

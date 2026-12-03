@@ -999,6 +999,7 @@ impl State {
         } else {
             self.comments.clear();
         }
+        activity::detail_opened(self, &task_id, effects);
         self.fetch_comments(task_id, effects);
     }
 

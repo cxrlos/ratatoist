@@ -711,6 +711,10 @@ fn every_fixture_parses_into_the_model() {
             "HYPOTHETICAL_completed_tasks.json" => {
                 serde_json::from_value::<CompletedTasksResponse>(value).map(drop)
             }
+            "HYPOTHETICAL_activities.json" => {
+                serde_json::from_value::<Paginated<ratatoist::todoist::model::Activity>>(value)
+                    .map(drop)
+            }
             "HYPOTHETICAL_user.json" => serde_json::from_value::<UserInfo>(value).map(drop),
             "HYPOTHETICAL_completed_stats.json" => {
                 serde_json::from_value::<ratatoist::todoist::model::CompletedStats>(value).map(drop)
@@ -1180,6 +1184,54 @@ async fn a_project_s_activities_ask_for_the_project_and_its_parent_object() {
         .unwrap();
 
     assert_eq!(page, ActivityPage::default());
+}
+
+#[tokio::test]
+async fn a_page_of_activities_parses_every_event_type_the_log_shows() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/activities"))
+        .and(query_param("object_id", "6Xc2Jv4Tn8Qs2Gk7"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(fixture("HYPOTHETICAL_activities.json")),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let page = client_for(&server)
+        .activities(ActivityQuery {
+            object: ActivityObject::Task("6Xc2Jv4Tn8Qs2Gk7".to_owned()),
+            cursor: None,
+        })
+        .await
+        .unwrap();
+
+    let kinds: Vec<(&str, &str)> = page
+        .events
+        .iter()
+        .map(|event| (event.object_type.as_str(), event.event_type.as_str()))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ("note", "added"),
+            ("item", "updated"),
+            ("item", "moved"),
+            ("item", "uncompleted"),
+            ("item", "completed"),
+            ("item", "added"),
+        ]
+    );
+    assert_eq!(page.events[0].initiator_id.as_deref(), Some("48213377"));
+    assert_eq!(
+        page.events[0].parent_item_id.as_deref(),
+        Some("6Xc2Jv4Tn8Qs2Gk7")
+    );
+    assert_eq!(
+        page.next_cursor.as_deref(),
+        Some("14540000435w8hj8pXXwPQJJch.X9DBH8ya2Xenok55")
+    );
 }
 
 #[tokio::test]

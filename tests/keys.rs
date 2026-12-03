@@ -768,9 +768,6 @@ fn the_keys_of_features_still_to_come_change_nothing_yet() {
         assert!(send(&mut app, [key(c)]).is_empty(), "{c}");
         assert_eq!(app.state().modals, [], "{c}");
     }
-    send(&mut app, [key('4')]);
-    assert!(send(&mut app, [key('A')]).is_empty());
-    assert_eq!(app.state().modals, []);
     send(&mut app, [key('1')]);
     assert_eq!(selected(&app), before);
 }
