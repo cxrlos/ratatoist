@@ -98,7 +98,7 @@ fn completion_line(
     ]);
     let line = line.patch_style(row_style);
     if highlighted {
-        let pad = room.saturating_sub(line.width());
+        let pad = room.saturating_sub(text::line_width(&line));
         let mut spans = line.spans;
         spans.push(Span::styled(" ".repeat(pad), row_style));
         Line::from(spans)

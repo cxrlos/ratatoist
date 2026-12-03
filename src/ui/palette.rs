@@ -90,7 +90,9 @@ pub(super) fn finder(
     let prompt = format!(" {prompt} ");
     let cursor = " ";
     // The end of a long query is what was just typed, so its start is cut.
-    let scope_width = scope.as_ref().map_or(0, |scope| scope.width() + 2);
+    let scope_width = scope
+        .as_ref()
+        .map_or(0, |scope| text::width(&scope.content) + 2);
     let query_room = room.saturating_sub(text::width(&prompt) + text::width(cursor) + scope_width);
     let mut spans = vec![
         Span::styled(prompt, style::accent(theme)),
@@ -98,8 +100,10 @@ pub(super) fn finder(
         Span::styled(cursor, Style::new().add_modifier(Modifier::REVERSED)),
     ];
     if let Some(scope) = scope {
-        let used: usize = spans.iter().map(Span::width).sum();
-        let gap = room.saturating_sub(used + scope.width() + 1).max(1);
+        let used: usize = spans.iter().map(|span| text::width(&span.content)).sum();
+        let gap = room
+            .saturating_sub(used + text::width(&scope.content) + 1)
+            .max(1);
         spans.push(Span::raw(" ".repeat(gap)));
         spans.push(scope);
     }

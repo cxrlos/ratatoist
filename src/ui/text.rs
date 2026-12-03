@@ -16,6 +16,11 @@ pub fn width(text: &str) -> usize {
     UnicodeWidthStr::width(text)
 }
 
+/// How many terminal cells `line` takes, its spans side by side.
+pub fn line_width(line: &Line<'_>) -> usize {
+    line.spans.iter().map(|span| width(&span.content)).sum()
+}
+
 /// `text` as it fits in `room` cells: whole when it fits, otherwise cut
 /// and ending in `…` after the last non-blank character, never wider than
 /// `room`.
@@ -144,6 +149,12 @@ fn take(text: &str, room: usize) -> String {
 mod tests {
     use super::*;
     use ratatui::style::Stylize;
+
+    #[test]
+    fn a_line_is_as_wide_as_its_spans_in_cells() {
+        let line = Line::from(vec![Span::raw("> "), "チーズ".bold(), Span::raw("🎂")]);
+        assert_eq!(line_width(&line), 10);
+    }
 
     #[test]
     fn split_keeps_the_start_that_fits_in_cells() {
