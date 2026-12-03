@@ -133,6 +133,21 @@ fn l_opens_the_label_picker_with_the_task_s_labels_marked() {
 }
 
 #[test]
+fn enter_over_the_label_picker_says_apply() {
+    let mut app = demo();
+    send(&mut app, [key('L')]);
+
+    let word = ratatoist::keys::spec(ratatoist::app::Action::Accept)
+        .unwrap()
+        .hint_in(app.state())
+        .unwrap()
+        .word;
+
+    assert_eq!(word, "apply");
+    assert_eq!(picker(&app).accept_word(), Some("apply"));
+}
+
+#[test]
 fn a_label_no_personal_label_names_is_listed_after_them() {
     let mut app = demo();
     let (id, _) = focused(app.state());

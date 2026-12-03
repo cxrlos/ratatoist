@@ -238,9 +238,13 @@ impl Picker {
         self.visible().get(position).map(|(_, entry)| &entry.value)
     }
 
-    /// What choosing the selected entry does, where that is not just
-    /// choosing it: `add` or `remove` in the reminders picker.
+    /// What Enter does, where that is not just choosing the selected
+    /// entry: `apply` the marks in multi-select mode, `add` or `remove` in
+    /// the reminders picker.
     pub fn accept_word(&self) -> Option<&'static str> {
+        if self.is_multi() {
+            return Some("apply");
+        }
         match self.selected()? {
             Choice::AddReminder => Some("add"),
             Choice::Reminder(_) => Some("remove"),

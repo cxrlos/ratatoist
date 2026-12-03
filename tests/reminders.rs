@@ -192,6 +192,27 @@ fn r_lists_the_time_reminders_after_add() {
     assert!(screen(&app).contains("Reminders of"));
 }
 
+/// The word the bottom bar says after Enter's key now.
+fn enter_word(app: &App<TestBackend>) -> &'static str {
+    ratatoist::keys::spec(Action::Accept)
+        .unwrap()
+        .hint_in(app.state())
+        .unwrap()
+        .word
+}
+
+#[test]
+fn the_bar_says_enter_adds_on_add_and_removes_on_a_reminder() {
+    let mut app = demo();
+    focus(&mut app, "t-cake");
+
+    send(&mut app, [key('r')]);
+    assert_eq!(enter_word(&app), "add");
+
+    send(&mut app, [press(KeyCode::Down)]);
+    assert_eq!(enter_word(&app), "remove");
+}
+
 #[test]
 fn a_location_reminder_shows_read_only() {
     let mut app = demo();

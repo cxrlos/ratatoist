@@ -426,6 +426,20 @@ fn tab_over_the_line_is_accept_completion_and_the_bar_shows_it() {
 }
 
 #[test]
+fn down_and_up_are_available_only_while_the_completion_list_shows() {
+    let mut app = demo();
+    send(&mut app, [key('a')]);
+    send(&mut app, typed("Call mum"));
+    assert!(!available(&app, Action::ScrollDown));
+    assert!(!available(&app, Action::ScrollUp));
+
+    send(&mut app, typed(" #"));
+
+    assert!(available(&app, Action::ScrollDown));
+    assert!(available(&app, Action::ScrollUp));
+}
+
+#[test]
 fn tab_in_the_middle_of_the_line_replaces_the_whole_token() {
     let mut app = demo();
     send(&mut app, [key('a')]);

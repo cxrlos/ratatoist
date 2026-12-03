@@ -48,10 +48,15 @@ impl ActionSpec {
     }
 
     /// Where the bottom bar shows it on `state`: its hint, but with the word
-    /// the open prompt uses for Enter, as `send` for a comment, and `add`
-    /// over the quick-add line.
+    /// the open prompt uses for Enter, as `add` for a reminder, the picker's
+    /// own word (`apply`, `add`, `remove`), and `add` over the quick-add
+    /// line.
     pub fn hint_in(&self, state: &State) -> Option<Hint> {
         match (self.action, state.top_modal()) {
+            (Action::Accept, Some(Modal::Picker(picker))) => self.hint.map(|hint| Hint {
+                word: picker.accept_word().unwrap_or(hint.word),
+                ..hint
+            }),
             (Action::Accept, Some(Modal::Prompt(prompt))) => self.hint.map(|hint| Hint {
                 word: prompt.field.verb(),
                 ..hint
@@ -1266,6 +1271,7 @@ fn can_scroll_down(state: &State) -> bool {
         }
         Some(Modal::Palette(_)) => app::palette_can_step_down(state),
         Some(Modal::Search(search)) => search.selected + 1 < search_hits(state, search),
+        Some(Modal::QuickAdd(_)) => app::can_accept_completion(state),
         other => other.is_some(),
     }
 }
@@ -1275,6 +1281,7 @@ fn can_scroll_up(state: &State) -> bool {
         Some(Modal::Cheatsheet { scroll }) => *scroll > 0,
         Some(Modal::Palette(palette)) => palette.selected > 0,
         Some(Modal::Search(search)) => search.selected > 0,
+        Some(Modal::QuickAdd(_)) => app::can_accept_completion(state),
         other => other.is_some(),
     }
 }
