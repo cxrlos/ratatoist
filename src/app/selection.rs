@@ -266,13 +266,25 @@ pub(crate) fn send(
 
 /// Completes the open marked tasks, or reopens them all when every marked
 /// task is completed. A recurring task stays open with its due pending,
-/// as completing it alone does.
+/// as completing it alone does. A marked task under a marked task being
+/// completed for good sends nothing: Todoist completes it with that task,
+/// whose undo reopens it. The notice counts it all the same.
 fn complete(state: &mut State, effects: &mut Vec<Effect>) -> bool {
     let marked = marked_tasks(state);
     let reopen = marked.iter().all(|task| task.checked);
+    let closing: HashSet<String> = marked
+        .iter()
+        .filter(|task| !reopen && is_open(task) && !is_recurring(task))
+        .map(|task| task.id.clone())
+        .collect();
     let mut writes = Vec::new();
+    let mut riding = 0;
     for before in marked {
         if before.checked != reopen {
+            continue;
+        }
+        if has_ancestor_in(state, &before, &closing) {
+            riding += 1;
             continue;
         }
         let id = before.id.clone();
@@ -296,8 +308,33 @@ fn complete(state: &mut State, effects: &mut Vec<Effect>) -> bool {
         writes.push(task_write(r#type, serde_json::json!({ "id": id }), before));
     }
     let verb = if reopen { "Reopened" } else { "Completed" };
-    let notice = format!("{verb} {}", tasks(writes.len()));
+    let notice = format!("{verb} {}", tasks(writes.len() + riding));
     send(state, writes, notice, effects)
+}
+
+fn is_recurring(task: &Task) -> bool {
+    task.due.as_ref().is_some_and(|due| due.is_recurring)
+}
+
+/// Whether a parent of `task`, at any depth, is one of `ids`.
+fn has_ancestor_in(state: &State, task: &Task, ids: &HashSet<String>) -> bool {
+    let mut seen = vec![task.id.clone()];
+    let mut parent = task.parent_id.clone();
+    while let Some(id) = parent {
+        if seen.contains(&id) {
+            return false;
+        }
+        if ids.contains(&id) {
+            return true;
+        }
+        parent = state
+            .store
+            .tasks
+            .by_id(&id)
+            .and_then(|task| task.parent_id.clone());
+        seen.push(id);
+    }
+    false
 }
 
 /// Gives every marked task `priority`.

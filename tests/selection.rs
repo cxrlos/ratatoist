@@ -601,3 +601,90 @@ fn the_tri_state_label_picker_at_80x24() {
     send(&mut app, [press(KeyCode::Tab)]);
     assert_snapshot!(app.backend());
 }
+
+/// Each task named by `commands`, in order.
+fn ids(commands: &[SyncCommand]) -> Vec<&str> {
+    commands
+        .iter()
+        .map(|command| command.args["id"].as_str().unwrap())
+        .collect()
+}
+
+#[test]
+fn completing_a_marked_parent_and_subtask_closes_the_parent_and_one_u_reopens_each_once() {
+    let mut app = app_at(family(), 120, 36);
+    mark(&mut app, &["t-parent", "t-child"]);
+
+    let sent = commands(&keys(&mut app, "x"));
+
+    assert_eq!(ids(&sent), ["t-parent"]);
+    assert_eq!(sent[0].r#type, "item_close");
+    assert_eq!(app.state().notice.as_deref(), Some("Completed 2 tasks"));
+    app.handle(answer(&sent, &[])).unwrap();
+
+    let undone = flushes(&keys(&mut app, "u"));
+
+    assert_eq!(undone.len(), 1);
+    let mut reopened = ids(&undone[0]);
+    reopened.sort_unstable();
+    assert_eq!(reopened, ["t-child", "t-grandchild", "t-parent"]);
+    assert!(
+        undone[0]
+            .iter()
+            .all(|command| command.r#type == "item_uncomplete")
+    );
+}
+
+#[test]
+fn a_marked_recurring_parent_completes_alone_so_its_marked_subtask_gets_its_own_command() {
+    let mut parent = item("t-parent", "Water the plants");
+    parent["due"] = json!({ "date": "2026-11-23", "string": "every day", "is_recurring": true });
+    let mut child = item("t-child", "Fill the can");
+    child["parent_id"] = json!("t-parent");
+    let mut app = app_at(account(vec![parent, child]), 120, 36);
+    mark(&mut app, &["t-parent", "t-child"]);
+
+    let sent = commands(&keys(&mut app, "x"));
+
+    let sent: Vec<(&str, &str)> = sent
+        .iter()
+        .map(|command| {
+            (
+                command.args["id"].as_str().unwrap(),
+                command.r#type.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        sent,
+        [("t-parent", "item_complete"), ("t-child", "item_close")]
+    );
+}
+
+#[test]
+fn reopening_a_marked_parent_and_subtask_sends_one_command_each_and_one_u_closes_each_once() {
+    let mut parent = item("t-parent", "Plan the trip");
+    parent["checked"] = json!(true);
+    let mut child = item("t-child", "Book the train");
+    child["parent_id"] = json!("t-parent");
+    child["checked"] = json!(true);
+    let mut app = app_at(
+        account(vec![item("t-open", "Pack"), parent, child]),
+        120,
+        36,
+    );
+    keys(&mut app, "f3");
+    mark(&mut app, &["t-parent", "t-child"]);
+
+    let sent = commands(&keys(&mut app, "x"));
+
+    assert_eq!(ids(&sent), ["t-parent", "t-child"]);
+    assert!(sent.iter().all(|command| command.r#type == "item_reopen"));
+    app.handle(answer(&sent, &[])).unwrap();
+    let undone = flushes(&keys(&mut app, "u"));
+    assert_eq!(undone.len(), 1);
+    let mut closed = ids(&undone[0]);
+    closed.sort_unstable();
+    closed.dedup();
+    assert_eq!(closed.len(), undone[0].len());
+}
