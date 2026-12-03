@@ -17,8 +17,12 @@ const MIN_WIDTH: usize = 44;
 /// What marks the line being typed, as in the picker.
 const MARK: &str = "> ";
 
-/// The prompt's title, as `Due date of Renew passport photos`.
+/// The prompt's title, as `Due date of Renew passport photos`, or the
+/// field's alone when it writes to no task.
 pub fn title(prompt: &Prompt) -> String {
+    if prompt.subject.is_empty() {
+        return prompt.field.title().to_owned();
+    }
     format!("{} {}", prompt.field.title(), prompt.subject)
 }
 
@@ -40,7 +44,7 @@ pub fn render(state: &State, prompt: &Prompt, frame: &mut Frame, area: Rect) {
     let widest = [
         text::width(&title),
         text::width(prompt.field.hint()),
-        prompt.error.map_or(0, text::width),
+        prompt.error.as_deref().map_or(0, text::width),
         now.as_deref().map_or(0, text::width),
         bottom.width(),
         MIN_WIDTH,
@@ -141,7 +145,7 @@ pub fn kept_line(state: &State, text: &str, placeholder: &str, room: usize) -> L
 /// What the field takes, muted, or why the last Enter was refused, in the
 /// error style, cut to `room` cells.
 pub fn hint_line(state: &State, prompt: &Prompt, room: usize) -> Line<'static> {
-    match prompt.error {
+    match prompt.error.as_deref() {
         Some(reason) => Line::styled(text::fit(reason, room), style::error(state.theme())),
         None => Line::styled(
             text::fit(prompt.field.hint(), room),

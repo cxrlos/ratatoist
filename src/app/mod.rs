@@ -3,6 +3,8 @@
 //! when an event changed the screen.
 
 mod action;
+mod activity;
+mod analytics;
 mod browse;
 mod compose;
 mod confirm;
@@ -11,6 +13,7 @@ mod deadline;
 mod effect;
 mod event;
 mod failure;
+mod filters;
 mod live;
 mod modal;
 mod move_task;
@@ -22,24 +25,32 @@ mod release;
 mod reminders;
 mod reschedule;
 mod search;
+mod selection;
 mod settings;
 mod state;
 mod store;
 mod sync;
 mod task_labels;
 mod text_field;
+mod triage;
 mod undo;
 mod upcoming;
 mod update;
 mod view;
 
 pub use action::{Action, Editable, RescheduleTo};
-pub use browse::{LabelRow, TreeItem, TreeRow};
+pub use activity::{
+    ActivityLog, ActivityOverlay, ActivityState, can_load_older_activity, can_show_activity,
+    on_screen as activity_on_screen, plan_activity_days, plan_has_activity,
+};
+pub use analytics::AnalyticsState;
+pub use browse::{FilterRow, LabelRow, LabelsItem, LabelsRow, TreeItem, TreeRow};
 pub use compose::Writing;
 pub use confirm::{Confirm, Confirmed};
 pub use effect::Effect;
 pub use event::Event;
 pub use failure::{ERROR_LOG_CAP, ErrorKind, ErrorLog, Failure, LoadError};
+pub use filters::{FilterList, FilterPart, FilterRuns, can_query_filter, split_query};
 pub use live::{LIVE_DEBOUNCE, LiveLink, POLL_INTERVAL};
 pub use modal::Modal;
 pub use move_task::Destination;
@@ -58,6 +69,7 @@ pub use release::ReleaseState;
 pub use reminders::can_edit_reminders;
 pub use reschedule::{can_postpone_overdue, can_reschedule};
 pub use search::{Excerpt, Search, SearchGroup, SearchHit, can_toggle_completed, search_results};
+pub use selection::{Selection, can_clear_selection, can_start_selection, can_toggle_mark};
 pub(crate) use settings::apply as apply_settings;
 pub use settings::{
     OldSettings, SECTIONS, SETTINGS, SettingRow, Settings, Source, can_edit_config, section_of,
@@ -70,6 +82,7 @@ pub use state::{
 pub use store::{Keyed, Merged, Stamped, Store, Table};
 pub use sync::command_request;
 pub use text_field::TextField;
+pub use triage::{Triage, can_start_triage, can_step as can_step_triage};
 pub use undo::can_undo;
 pub use upcoming::can_move_week;
 pub use update::{Update, perform, update};

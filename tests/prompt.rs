@@ -157,7 +157,7 @@ fn enter_with_nothing_to_send_keeps_the_prompt_open_with_the_reason() {
         let effects = send(&mut app, [press(KeyCode::Enter)]);
 
         assert!(commands(&effects).is_empty());
-        assert_eq!(prompt(&app).unwrap().error, Some(reason));
+        assert_eq!(prompt(&app).unwrap().error.as_deref(), Some(reason));
         assert!(screen(&app).contains(reason));
     }
 }

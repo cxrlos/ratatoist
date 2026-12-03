@@ -8,8 +8,8 @@
 use std::path::Path;
 
 use ratatoist::app::{
-    Confirm, Confirmed, Modal, Palette, Picker, PickerKind, Prompt, PromptField, QuickAdd, Screen,
-    Search,
+    ActivityOverlay, Confirm, Confirmed, Modal, Palette, Picker, PickerKind, Prompt, PromptField,
+    QuickAdd, Screen, Search,
 };
 
 /// What shows each screen and overlay: its name, then the snapshot in
@@ -31,6 +31,16 @@ const SNAPSHOTS: &[(&str, &str, &str)] = &[
         "Labels",
         "frame__labels_at_120x36",
         "frame__labels_at_80x24",
+    ),
+    (
+        "Analytics",
+        "frame__analytics_at_120x36",
+        "frame__analytics_at_80x24",
+    ),
+    (
+        "Activity",
+        "activity__activity_overlay_at_120x36",
+        "activity__activity_overlay_at_80x24",
     ),
     (
         "Cheatsheet",
@@ -91,6 +101,7 @@ fn screen_name(screen: Screen) -> &'static str {
         Screen::Upcoming => "Upcoming",
         Screen::Projects => "Projects",
         Screen::Labels => "Labels",
+        Screen::Analytics => "Analytics",
     }
 }
 
@@ -106,6 +117,7 @@ fn modal_name(modal: &Modal) -> &'static str {
         Modal::Search(_) => "Search",
         Modal::Settings { .. } => "Settings",
         Modal::QuickAdd(_) => "QuickAdd",
+        Modal::Activity(_) => "Activity",
     }
 }
 
@@ -139,6 +151,10 @@ fn every_modal() -> Vec<Modal> {
         Modal::Search(Search::default()),
         Modal::Settings { scroll: 0 },
         Modal::QuickAdd(QuickAdd::default()),
+        Modal::Activity(ActivityOverlay {
+            project_id: String::new(),
+            scroll: 0,
+        }),
     ]
 }
 

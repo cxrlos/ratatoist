@@ -2,7 +2,7 @@
 source: tests/upcoming.rs
 expression: app.backend()
 ---
-" [1] │ [2] │ [3] Upcoming │ [4] │ [5]                    polling, synced 4s ago "
+" [1] │ [2] │ [3] Upcoming │ [4] │ [5] │ [6]              polling, synced 4s ago "
 "┌Upcoming──────────────────────────────────────────────────────────────────────┐"
 "│Mon 30 Nov (1)                                                                │"
 "│› ○ Bleed the radiators before winter           Nov 30 ▮▮▯ P2 Home            │"

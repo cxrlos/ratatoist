@@ -58,6 +58,14 @@ _Avoid_: done, closed, checked (the API's field, not a word for the UI), archive
 A note attached to a task, with optional attachment, written by the user or a collaborator.
 _Avoid_: note (the Sync API's name for it), reply, annotation
 
+**Activity log**:
+What was done to a task or a project and by whom, newest first, as Todoist keeps it (`GET /activities`): a task's in the Activity section of its detail, a project's in the overlay `A` opens. Each line is one event.
+_Avoid_: history (the messages log keeps that off), audit log, changelog
+
+**Marked task**:
+A task the user picked with `V` on the list on screen, so completing, the priority, the labels, the due date and moving change it together with every other marked task. Marks last until they are cleared, an edit is sent or another list shows.
+_Avoid_: checked task (a completed one), Vim range
+
 ## Organizing
 
 **Project**:
@@ -77,8 +85,20 @@ A tag a task can carry any number of, shared across projects.
 _Avoid_: tag, context
 
 **Filter**:
-A saved Todoist query (for example `today | overdue`) that selects tasks across projects.
+A saved Todoist query (for example `today | overdue`) that selects tasks across projects. Enter on it in Filters & labels opens its filter list. A frozen filter is one over the plan's limit: listed, but it does not open.
 _Avoid_: view, smart list, search
+
+**Filter query**:
+A query in Todoist's filter syntax, a saved Filter's or one typed after `F`. Todoist runs it; ratatoist splits it on its top-level commas into parts, each one request.
+_Avoid_: search, filter on its own
+
+**Filter list**:
+The task list a Filter query opens: one group per part, headed by that part, in the order typed, with the tasks Todoist answered. It lives for the session only and runs again when a sync changes the tasks.
+_Avoid_: view, saved search, results page
+
+**Filters & labels**:
+Tab 5: the saved Filters, then the Labels, each opening its task list.
+_Avoid_: Labels tab, views
 
 **List filter**:
 What `f` narrows the task list on screen to: open, completed or all tasks, a due bucket (overdue, today, this week) or a priority. It exists only in ratatoist; a saved Filter is Todoist's.
@@ -105,6 +125,18 @@ _Avoid_: star, pin, bookmark
 **Karma**:
 Todoist's score for the user's productivity, with daily and weekly goals and streaks.
 _Avoid_: points, score
+
+**Goal**:
+How many tasks the user means to complete in a day (the daily goal) or a week (the weekly goal), set in Todoist. Days off (`ignore_days`) and vacation mode pause the daily goal.
+_Avoid_: target, quota
+
+**Streak**:
+A run of consecutive days or weeks in which the user met the goal; Todoist keeps the current one and the longest, each with its first and last day.
+_Avoid_: chain, run
+
+**Completion history**:
+What the Analytics tab shows of completed tasks over time: the last seven days and four weeks from Todoist's stats, and twelve weeks as a heatmap counted from the completed tasks, by day in the user's zone.
+_Avoid_: activity (the activity log), productivity graph
 
 ## Sync
 

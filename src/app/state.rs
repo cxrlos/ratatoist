@@ -5,15 +5,20 @@ use jiff::civil::Date;
 use jiff::{SignedDuration, Timestamp, Zoned};
 use ratatui::layout::Size;
 
-use super::browse::TreeItem;
+use super::activity::ActivityState;
+use super::analytics::AnalyticsState;
+use super::browse::{LabelsItem, TreeItem};
 use super::failure::{ErrorLog, Failure, LoadError};
+use super::filters::{FilterList, FilterRuns};
 use super::live::LiveLink;
 use super::modal::Modal;
 use super::release::ReleaseState;
+use super::selection::Selection;
 use super::settings::Settings;
 use super::store::{Stamped, Store};
 use super::sync::OptimisticOp;
 use super::text_field::TextField;
+use super::triage::Triage;
 use super::undo::UndoEntry;
 use super::view::Lists;
 use crate::auth::Source;
@@ -131,8 +136,8 @@ pub struct State {
     pub collapsed_folders: HashSet<String>,
     /// The row the Projects tree focuses, when it is on one.
     pub tree_focus: Option<TreeItem>,
-    /// The label the Labels screen focuses, by name.
-    pub label_focus: Option<String>,
+    /// The filter or label Filters & labels focuses, by id or name.
+    pub label_focus: Option<LabelsItem>,
     /// The label whose tasks the list on the Labels screen shows.
     pub opened_label: Option<String>,
     /// Projects whose last write was rolled back, with why, until they
@@ -182,6 +187,19 @@ pub struct State {
     /// The config read and where to edit it, for the settings overlay and
     /// the live reload.
     pub settings: Settings,
+    /// The tasks marked on the list on screen.
+    pub selection: Selection,
+    /// The triage under way, if any; it takes the screen while it lasts.
+    pub triage: Option<Triage>,
+    /// The filter list on screen, a saved filter's or a typed query's.
+    pub filter_list: Option<FilterList>,
+    /// The filter runs' numbering, each saved filter's last count and a
+    /// typed query waiting for its answers.
+    pub filter_runs: FilterRuns,
+    /// What the Analytics screen has loaded.
+    pub analytics: AnalyticsState,
+    /// The activity logs loaded this session.
+    pub activity: ActivityState,
 }
 
 impl State {
@@ -251,6 +269,12 @@ impl State {
             lists: RefCell::new(None),
             reported_cycles: HashSet::new(),
             settings: Settings::default(),
+            selection: Selection::default(),
+            triage: None,
+            filter_list: None,
+            filter_runs: FilterRuns::default(),
+            analytics: AnalyticsState::default(),
+            activity: ActivityState::default(),
         }
     }
 
@@ -428,15 +452,17 @@ pub enum Screen {
     Upcoming,
     Projects,
     Labels,
+    Analytics,
 }
 
 impl Screen {
-    pub const ALL: [Screen; 5] = [
+    pub const ALL: [Screen; 6] = [
         Screen::Inbox,
         Screen::Today,
         Screen::Upcoming,
         Screen::Projects,
         Screen::Labels,
+        Screen::Analytics,
     ];
 
     /// Its name in the tab row.
@@ -446,7 +472,8 @@ impl Screen {
             Screen::Today => "Today",
             Screen::Upcoming => "Upcoming",
             Screen::Projects => "Projects",
-            Screen::Labels => "Labels",
+            Screen::Labels => "Filters & labels",
+            Screen::Analytics => "Analytics",
         }
     }
 }

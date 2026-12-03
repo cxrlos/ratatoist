@@ -85,7 +85,9 @@ fn the_tab_row_names_every_screen_with_its_key() {
 
     let tabs = tab_row(&app);
 
-    assert!(tabs.contains("[1] Inbox │ [2] Today │ [3] Upcoming │ [4] Projects │ [5] Labels"));
+    assert!(tabs.contains(
+        "[1] Inbox │ [2] Today │ [3] Upcoming │ [4] Projects │ [5] Filters & labels │ [6] Analytics"
+    ));
 }
 
 #[test]
@@ -98,6 +100,7 @@ fn number_keys_switch_screens() {
         ('3', Screen::Upcoming),
         ('4', Screen::Projects),
         ('5', Screen::Labels),
+        ('6', Screen::Analytics),
         ('2', Screen::Today),
     ] {
         send(&mut app, [key(c)]);
@@ -460,6 +463,24 @@ fn labels_at_120x36() {
 #[test]
 fn labels_at_80x24() {
     assert_snapshot!(screen_at('5', 80, 24).backend());
+}
+
+#[test]
+fn analytics_at_120x36() {
+    assert_snapshot!(screen_at('6', 120, 36).backend());
+}
+
+#[test]
+fn analytics_at_80x24() {
+    assert_snapshot!(screen_at('6', 80, 24).backend());
+}
+
+#[test]
+fn analytics_has_no_task_list() {
+    let app = screen_at('6', 120, 36);
+
+    assert_eq!(app.state().visible_tasks().len(), 0);
+    assert_eq!(app.state().list_title(), "Analytics");
 }
 
 #[test]

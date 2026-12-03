@@ -3,6 +3,8 @@
 //! and palette queries are overlays of their own; comments and descriptions
 //! are written in `$EDITOR` (`compose.rs`).
 
+use std::borrow::Cow;
+
 use super::{Modal, State, TextField};
 
 /// What a prompt writes.
@@ -15,6 +17,8 @@ pub enum PromptField {
     Deadline,
     /// A new reminder, read here: see [`super::reminders`].
     Reminder,
+    /// A filter query, run by Todoist as a task list; it writes to no task.
+    FilterQuery,
 }
 
 impl PromptField {
@@ -25,6 +29,7 @@ impl PromptField {
             PromptField::DueDate => "Due date of",
             PromptField::Deadline => "Deadline of",
             PromptField::Reminder => "Reminder on",
+            PromptField::FilterQuery => "Filter query",
         }
     }
 
@@ -35,6 +40,7 @@ impl PromptField {
             PromptField::DueDate => "today, tomorrow, fri, Dec 3, every week or no date",
             PromptField::Deadline => "2026-12-24, fri, +3d, +2w or clear",
             PromptField::Reminder => "30m, 1h or 0 before due, or fri 9:00",
+            PromptField::FilterQuery => "today | overdue, @phone & p1, #Home",
         }
     }
 
@@ -44,6 +50,7 @@ impl PromptField {
             PromptField::Content => "type the content",
             PromptField::DueDate | PromptField::Deadline => "type a date",
             PromptField::Reminder => "type when",
+            PromptField::FilterQuery => "type a query",
         }
     }
 
@@ -51,6 +58,7 @@ impl PromptField {
     pub fn verb(self) -> &'static str {
         match self {
             PromptField::Reminder => "add",
+            PromptField::FilterQuery => "run",
             PromptField::Content | PromptField::DueDate | PromptField::Deadline => "set",
         }
     }
@@ -64,6 +72,7 @@ impl PromptField {
             PromptField::Content => Some("A task needs content"),
             PromptField::DueDate => Some("Type a date, or no date to clear it"),
             PromptField::Reminder => Some("Type when, as 30m or fri 9:00"),
+            PromptField::FilterQuery => Some("Type a filter query"),
             PromptField::Deadline => None,
         }
     }
@@ -78,7 +87,7 @@ pub struct Prompt {
     pub field: PromptField,
     pub task_id: String,
     pub subject: String,
-    pub error: Option<&'static str>,
+    pub error: Option<Cow<'static, str>>,
 }
 
 /// Opens the prompt that writes `field` of the focused task. Content starts
@@ -99,7 +108,10 @@ pub(crate) fn open_prompt_on(state: &mut State, field: PromptField, task_id: &st
     };
     let text = match field {
         PromptField::Content => task.content.clone(),
-        PromptField::DueDate | PromptField::Deadline | PromptField::Reminder => String::new(),
+        PromptField::DueDate
+        | PromptField::Deadline
+        | PromptField::Reminder
+        | PromptField::FilterQuery => String::new(),
     };
     let prompt = Prompt {
         field,
@@ -110,5 +122,20 @@ pub(crate) fn open_prompt_on(state: &mut State, field: PromptField, task_id: &st
     state.edit_task = Some(prompt.task_id.clone());
     state.input = TextField::new(text);
     state.modals.push(Modal::Prompt(prompt));
+    true
+}
+
+/// Opens the prompt that writes `field` of every marked task, titled for
+/// `subject` (as `3 tasks`), empty. It names no task, so the detail never
+/// draws it in place and it shows no value in force.
+pub(crate) fn open_prompt_on_many(state: &mut State, field: PromptField, subject: &str) -> bool {
+    state.edit_task = None;
+    state.input = TextField::default();
+    state.modals.push(Modal::Prompt(Prompt {
+        field,
+        task_id: String::new(),
+        subject: subject.to_owned(),
+        error: None,
+    }));
     true
 }

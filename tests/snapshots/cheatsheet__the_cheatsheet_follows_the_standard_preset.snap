@@ -2,7 +2,7 @@
 source: tests/cheatsheet.rs
 expression: text
 ---
- [1] Inbox │ [2] Today │ [3] Upcoming │ [4] Projects │ [5] Labels                                polling, synced 0s ago 
+ [1] Inbox │ [2] Today │ [3] Upcoming │ [4] Projects │ [5] Filters & labels │ [6] Analytics      polling, synced 0s ago 
 ┏Inbox━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓┌Inbox─────────────────────────────────────────┐
 ┃› ○ Buy oat milk  @errand                                Nov 20 ▮▮▮ P1┃│Buy oat milk                                  │
 ┃  ○ Call the dentist  ✉2                                  today ▮▮▯ P2┃│                                              │
@@ -12,19 +12,19 @@ expression: text
 ┃  ○ Read the reading-group chapter  @deep-work                  ··· P4┃│Labels    errand                              │
 ┃┌ Keys ──────────────────────────────────────────────────────────────────────────────────────────────────────────────┐│
 ┃│ Move                                 │ Edit the task                        │ App                                  ││
-┃│  Down/Up          down / up          │  C-x   complete / reopen             │  1/2/3/4/5  screens                  ││
-┃│  Home/End         top / bottom       │  C-a   add a task                    │  R          re-sync                  ││
-┃│  PageDown/PageUp  half page          │  p     priority                      │  ?          keys                     ││
-┃│  S-Tab/Tab        pane left / right  │  d,td  due date                      │  C-k        palette                  ││
-┃│  Enter            open the task      │  e/E   content / description         │  /          search                   ││
-┃│  Esc              close or step back │  c     comment                       │  u          undo                     ││
-┃│                                      │  L     labels                        │  !          messages                 ││
-┃│ Task list                            │  m     move                          │  q,C-c      quit                     ││
-┃│  Space  fold / unfold                │  D     deadline                      │  ,          settings                 ││
-┃│  zR/zM  unfold / fold all            │  r     reminders                     │                                      ││
+┃│  Down/Up          down / up          │  C-x   complete / reopen             │  1/2/3/4/5/6  screens                ││
+┃│  Home/End         top / bottom       │  C-a   add a task                    │  R            re-sync                ││
+┃│  PageDown/PageUp  half page          │  p     priority                      │  ?            keys                   ││
+┃│  S-Tab/Tab        pane left / right  │  d,td  due date                      │  C-k          palette                ││
+┃│  Enter            open the task      │  e/E   content / description         │  /            search                 ││
+┃│  Esc              close or step back │  c     comment                       │  F            filter query           ││
+┃│                                      │  L     labels                        │  u            undo                   ││
+┃│ Task list                            │  m     move                          │  !            messages               ││
+┃│  Space  fold / unfold                │  D     deadline                      │  q,C-c        quit                   ││
+┃│  zR/zM  unfold / fold all            │  r     reminders                     │  ,            settings               ││
 ┃│  f/vs   filter / sort                │  tt    due today                     │                                      ││
-┃│                                      │  tm    due tomorrow                  │                                      ││
-┃│                                      │  tw    due next Monday               │                                      ││
+┃│  V      mark tasks                   │  tm    due tomorrow                  │                                      ││
+┃│  T      triage                       │  tw    due next Monday               │                                      ││
 ┃│                                      │  tn    no due date                   │                                      ││
 ┃│                                      │  to    overdue to today              │                                      ││
 ┃└ Esc close ─────────────────────────────────────────────────────────────────────────────────────────────────────────┘│

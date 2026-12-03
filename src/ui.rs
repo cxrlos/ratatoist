@@ -1,5 +1,7 @@
 //! Rendering: a pure function of [`State`].
 
+mod activity;
+mod analytics;
 pub mod browse;
 pub mod cheatsheet;
 pub mod confirm;
@@ -48,7 +50,7 @@ pub fn draw(frame: &mut Frame, state: &State) {
     let tabs = text::fit_line(tab_line(state, titles), usize::from(tabs_area.width));
     frame.render_widget(Paragraph::new(tabs).style(style::muted(theme)), tabs_area);
     let indicator_width = render_sync_indicator(state, frame, tabs_area, tabs_width);
-    release::render_release_notice(state, frame, tabs_area, indicator_width);
+    release::render_release_notice(state, frame, tabs_area, tabs_width, indicator_width);
     render_body(state, frame, body_area);
     frame.render_widget(Paragraph::new(notice), notice_area);
 
@@ -68,6 +70,7 @@ pub fn draw(frame: &mut Frame, state: &State) {
             Modal::Search(search) => search::render(state, search, frame, body_area),
             Modal::Settings { scroll } => settings::render(state, *scroll, frame, body_area),
             Modal::QuickAdd(quick_add) => quick_add::render(state, quick_add, frame, body_area),
+            Modal::Activity(overlay) => activity::render(state, overlay, frame, body_area),
         }
     }
     hints::render(state, frame, bar_area);
@@ -94,6 +97,7 @@ fn render_body(state: &State, frame: &mut Frame, area: Rect) {
         return;
     }
     match (state.screen, state.active_pane) {
+        (Screen::Analytics, _) => analytics::render(state, frame, area),
         (Screen::Labels, Pane::Browse) => browse::render_labels(state, frame, area),
         (_, Pane::Browse) => browse::render_projects(state, frame, area),
         _ => list::render(state, frame, area),
@@ -101,18 +105,28 @@ fn render_body(state: &State, frame: &mut Frame, area: Rect) {
 }
 
 /// Every tab's title, as [`tab_title`] has it. When they do not fit in
-/// `width` beside the sync indicator, the tabs of the other screens show
-/// only their key, as `[2]`.
+/// `width` beside the sync indicator and the release notice, the tabs of
+/// the other screens show only their key, as `[2]`: the notice wins over
+/// the full titles. When even those do not fit beside the notice, it is
+/// left out and the full titles come back if they fit without it.
 fn tab_titles(state: &State, width: u16) -> [String; Screen::ALL.len()] {
     let full = Screen::ALL.map(|screen| tab_title(state, screen, false));
+    let short = Screen::ALL.map(|screen| tab_title(state, screen, screen != state.screen));
     let indicator = state
         .indicator()
         .map_or(0, |indicator| text::width(&indicator.text) + 2);
     let room = usize::from(width).saturating_sub(indicator);
-    if usize::from(titles_width(&full)) <= room {
-        return full;
+    let fits = |titles: &[String], room: usize| usize::from(titles_width(titles)) <= room;
+    if let Some(notice) = release::notice_text(state) {
+        let beside_notice = room.saturating_sub(text::width(&notice));
+        if fits(&full, beside_notice) {
+            return full;
+        }
+        if fits(&short, beside_notice) {
+            return short;
+        }
     }
-    Screen::ALL.map(|screen| tab_title(state, screen, screen != state.screen))
+    if fits(&full, room) { full } else { short }
 }
 
 /// The screen's title after the first key that shows it from here, as
@@ -225,6 +239,29 @@ pub fn detail_rows(state: &State, viewport: Size) -> Option<Rect> {
 /// terminal, so scrolling stops at its last row.
 pub fn messages_max_scroll(state: &State, viewport: Size) -> u16 {
     messages::max_scroll(state, body_area(state, viewport))
+}
+
+/// How many rows of the Analytics screen do not fit in a `viewport`-sized
+/// terminal, so scrolling stops at its last row.
+pub fn analytics_max_scroll(state: &State, viewport: Size) -> u16 {
+    analytics::max_scroll(state, body_area(state, viewport))
+}
+
+/// How many rows of the Analytics screen show at once in a
+/// `viewport`-sized terminal. Half-page moves use it.
+pub fn analytics_rows(state: &State, viewport: Size) -> u16 {
+    analytics::rows(body_area(state, viewport))
+}
+
+/// How many rows the activity overlay on top scrolls before its last row
+/// shows, on a terminal of `viewport`; 0 when it is not on top.
+pub fn activity_max_scroll(state: &State, viewport: Size) -> u16 {
+    match state.top_modal() {
+        Some(Modal::Activity(overlay)) => {
+            activity::max_scroll(state, overlay, body_area(state, viewport))
+        }
+        _ => 0,
+    }
 }
 
 /// How many rows the settings overlay scrolls before its last row shows,

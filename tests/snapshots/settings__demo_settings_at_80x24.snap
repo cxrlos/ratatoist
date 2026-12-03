@@ -2,7 +2,7 @@
 source: tests/settings.rs
 expression: app.backend()
 ---
-" [1] │ [2] Today │ [3] │ [4] │ [5]                       polling, synced 0s ago "
+" [1] │ [2] Today │ [3] │ [4] │ [5] │ [6]                 polling, synced 0s ago "
 "┌ Settings ────────────────────────────────────────────────────────────────────┐"
 "│ The demo account reads no config.toml: these are the defaults                │"
 "│                                                                              │"

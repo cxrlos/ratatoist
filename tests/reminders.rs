@@ -321,7 +321,7 @@ fn before_the_due_time_needs_a_due_time() {
     assert!(sent.is_empty());
     let prompt = prompt(&app).unwrap();
     assert_eq!(
-        prompt.error,
+        prompt.error.as_deref(),
         Some("Before the due time needs a due date with a time")
     );
     assert_eq!(reminder_ids(&app, "t-plumber"), ["r-plumber"]);
@@ -504,7 +504,7 @@ fn a_plan_with_reminders_at_the_due_time_only_offers_0() {
     let refused = add_reminder(&mut app, "t-cake", "30m");
     assert!(refused.is_empty());
     assert_eq!(
-        prompt(&app).unwrap().error,
+        prompt(&app).unwrap().error.as_deref(),
         Some("Your plan allows only 0, at the due time")
     );
     send(&mut app, [press(KeyCode::Esc)]);

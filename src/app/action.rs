@@ -98,6 +98,23 @@ pub enum Action {
     EditConfig,
     /// Put the highlighted completion into the quick-add line.
     AcceptCompletion,
+    /// Open the prompt for a filter query, whose tasks Todoist lists.
+    QueryFilter,
+    /// Mark the focused task and start selecting.
+    StartSelection,
+    /// Mark or unmark the focused task.
+    ToggleMark,
+    /// Unmark every task.
+    ClearSelection,
+    /// Step through the list on screen one task at a time.
+    StartTriage,
+    /// Step triage to the next or previous task.
+    NextTask,
+    PreviousTask,
+    /// Open the focused project's activity log.
+    ShowActivity,
+    /// Load the page of activity before the oldest one loaded.
+    LoadOlderActivity,
 }
 
 /// Where [`Action::Reschedule`] moves a due date.

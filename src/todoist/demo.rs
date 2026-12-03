@@ -12,9 +12,12 @@ use jiff::{Span, Zoned};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use super::model::{Comment, CompletedTasksResponse, Task, UserInfo};
+use super::model::{Comment, CompletedStats, CompletedTasksResponse, Task, UserInfo};
 use super::sync::{SyncCommand, SyncRequest, SyncResponse};
-use super::{ClientError, CompletedQuery, FakeClient, LiveMessage, TodoistClient};
+use super::{
+    ActivityObject, ActivityPage, ActivityQuery, ClientError, CompletedQuery, FakeClient,
+    LiveMessage, TodoistClient,
+};
 
 /// The moment tests build and render the demo account at: Monday
 /// 2026-11-23, 09:00 local time.
@@ -24,6 +27,8 @@ const USER: &str = "u-mara";
 const TEO: &str = "u-teo";
 const INES: &str = "u-ines";
 const INBOX: &str = "p-inbox";
+/// How many events `GET /activities` answers per page.
+const ACTIVITY_PAGE: usize = 50;
 
 /// The account as Todoist's v1 response bodies.
 #[derive(Debug, Clone, PartialEq)]
@@ -77,6 +82,7 @@ pub fn account(now: &Zoned) -> Account {
             "projects": projects(),
             "sections": sections(),
             "labels": labels(),
+            "filters": filters(),
             "items": items,
             "notes": notes,
             "reminders": reminders(&at),
@@ -215,6 +221,43 @@ impl TodoistClient for DemoClient {
         decode(item)
     }
 
+    async fn filter_tasks(&self, query: &str) -> Result<Vec<Task>, ClientError> {
+        let items = self
+            .store()
+            .filter(query)
+            .map_err(|error| ClientError::Http {
+                status: 400,
+                message: json!({ "error": error, "http_code": 400 }).to_string(),
+            })?;
+        decode(Value::Array(items))
+    }
+
+    async fn completed_stats(&self) -> Result<CompletedStats, ClientError> {
+        let body = self.store().stats();
+        decode(body)
+    }
+
+    async fn activities(&self, query: ActivityQuery) -> Result<ActivityPage, ClientError> {
+        let events = self.store().activities(&query.object);
+        let start = query
+            .cursor
+            .as_deref()
+            .and_then(|cursor| cursor.strip_prefix("demo."))
+            .and_then(|offset| offset.parse().ok())
+            .unwrap_or(0);
+        let page: Vec<Value> = events
+            .iter()
+            .skip(start)
+            .take(ACTIVITY_PAGE)
+            .cloned()
+            .collect();
+        let next = start + page.len();
+        Ok(ActivityPage {
+            events: decode(Value::Array(page))?,
+            next_cursor: (next < events.len()).then(|| format!("demo.{next}")),
+        })
+    }
+
     fn live_events(&self, url: &str) -> impl Stream<Item = LiveMessage> + Send + 'static {
         self.fake.live_events(url)
     }
@@ -225,6 +268,97 @@ fn decode<T: DeserializeOwned>(body: Value) -> Result<T, ClientError> {
 }
 
 impl Store {
+    /// `object`'s activity log, newest first, as `GET /activities` bodies:
+    /// each task added, each comment, each completed task added and
+    /// completed, and two scripted changes (a due date moved, a task moved
+    /// to the Inbox). A task's log has its own events, its subtasks' and
+    /// its comments'; a project's, those of everything in it.
+    fn activities(&self, object: &ActivityObject) -> Vec<Value> {
+        let at = Dates {
+            today: self.today,
+            zone: self.zone.clone(),
+        };
+        let sync = &self.account.sync;
+        let entries = |value: &Value| value.as_array().cloned().unwrap_or_default();
+        let items = entries(&sync["items"]);
+        let completed = entries(&self.account.completed["items"]);
+        let event = |item: &Value, object_type: &str, event_type: &str, date: &Value| {
+            json!({
+                "object_type": object_type,
+                "object_id": item["id"],
+                "event_type": event_type,
+                "event_date": date,
+                "parent_project_id": item["project_id"],
+                "parent_item_id": null,
+                "initiator_id": null,
+                "extra_data": { "content": item["content"] },
+                "parent_id": item["parent_id"],
+            })
+        };
+        let mut events = Vec::new();
+        for item in &items {
+            events.push(event(item, "item", "added", &item["added_at"]));
+        }
+        for item in &completed {
+            events.push(event(item, "item", "added", &item["added_at"]));
+            events.push(event(item, "item", "completed", &item["completed_at"]));
+        }
+        for note in entries(&sync["notes"]) {
+            let task = items.iter().find(|item| item["id"] == note["item_id"]);
+            events.push(json!({
+                "object_type": "note",
+                "object_id": note["id"],
+                "event_type": "added",
+                "event_date": note["posted_at"],
+                "parent_project_id": task.map_or(Value::Null, |task| task["project_id"].clone()),
+                "parent_item_id": note["item_id"],
+                "initiator_id": note["posted_uid"],
+                "extra_data": { "content": note["content"] },
+            }));
+        }
+        let scripted = [
+            (
+                "t-plumber",
+                "updated",
+                at.timestamp(-1, "18:20"),
+                json!({ "last_due_date": at.day(-1), "due_date": at.day(0) }),
+            ),
+            (
+                "t-library",
+                "moved",
+                at.timestamp(-3, "12:00"),
+                json!({ "source_project_id": "p-home", "destination_project_id": INBOX }),
+            ),
+        ];
+        for (id, event_type, date, extra) in scripted {
+            if let Some(item) = items.iter().find(|item| item["id"] == id) {
+                let mut scripted = event(item, "item", event_type, &json!(date));
+                if let (Some(into), Some(from)) =
+                    (scripted["extra_data"].as_object_mut(), extra.as_object())
+                {
+                    into.extend(from.clone());
+                }
+                events.push(scripted);
+            }
+        }
+        events.retain(|event| match object {
+            ActivityObject::Task(id) => {
+                event["object_id"] == id.as_str()
+                    || event["parent_item_id"] == id.as_str()
+                    || event["parent_id"] == id.as_str()
+            }
+            ActivityObject::Project(id) => event["parent_project_id"] == id.as_str(),
+        });
+        events.sort_by(|a, b| {
+            let date = |event: &Value| event["event_date"].as_str().unwrap_or_default().to_owned();
+            date(b).cmp(&date(a))
+        });
+        for (id, event) in events.iter_mut().enumerate() {
+            event["id"] = json!(id + 1);
+        }
+        events
+    }
+
     /// Applies `command` to the account, returning the temp id mapping it
     /// creates, if any. Commands the demo does not model change nothing.
     fn apply(&mut self, command: &SyncCommand) -> Option<(String, String)> {
@@ -524,6 +658,65 @@ impl Store {
         item
     }
 
+    /// The open tasks the filter `query` matches, in the account's order,
+    /// or why it cannot be read. It reads a small part of Todoist's
+    /// grammar: `today`, `overdue`, `no date`, `p1` to `p4`, `#Project`,
+    /// `@label`, `&`, `|`, `!` and parentheses.
+    fn filter(&mut self, query: &str) -> Result<Vec<Value>, String> {
+        let query = Query::parse(query)?;
+        let today = self.today.to_string();
+        let projects = self.list("projects").clone();
+        let project_named = |name: &str| {
+            projects
+                .iter()
+                .find(|p| {
+                    p["name"]
+                        .as_str()
+                        .is_some_and(|n| n.eq_ignore_ascii_case(name))
+                })
+                .and_then(|p| p["id"].as_str())
+                .map(str::to_owned)
+        };
+        let mut terms = Vec::new();
+        query.terms(&mut terms);
+        for term in terms {
+            if let Some(name) = term.strip_prefix('#')
+                && project_named(name).is_none()
+            {
+                return Err(format!("Project not found: {name}"));
+            }
+        }
+        let matches = |item: &Value, term: &str| {
+            let day = item["due"]["date"].as_str().and_then(|date| date.get(..10));
+            let lower = term.to_lowercase();
+            match lower.as_str() {
+                "today" => day == Some(today.as_str()),
+                "overdue" => day.is_some_and(|day| day < today.as_str()),
+                "no date" => day.is_none(),
+                "p1" | "p2" | "p3" | "p4" => {
+                    let screen = lower.get(1..).and_then(|n| n.parse::<i64>().ok());
+                    item["priority"].as_i64() == screen.map(|screen| 5 - screen)
+                }
+                _ => match (term.strip_prefix('#'), term.strip_prefix('@')) {
+                    (Some(name), _) => {
+                        project_named(name).is_some_and(|id| item["project_id"] == id)
+                    }
+                    (_, Some(label)) => item["labels"]
+                        .as_array()
+                        .is_some_and(|labels| labels.iter().any(|l| l == label)),
+                    _ => false,
+                },
+            }
+        };
+        Ok(self
+            .list("items")
+            .iter()
+            .filter(|item| item["checked"] != true && item["is_deleted"] != true)
+            .filter(|item| query.holds(&|term| matches(item, term)))
+            .cloned()
+            .collect())
+    }
+
     fn new_id(&mut self) -> String {
         self.next_id += 1;
         format!("demo-{}", self.next_id)
@@ -541,6 +734,147 @@ impl Store {
 
     fn completed(&mut self) -> &mut Vec<Value> {
         list(&mut self.account.completed["items"])
+    }
+}
+
+/// The demo's goals: one task a day, five a week, weekends off.
+const DAILY_GOAL: u32 = 1;
+const WEEKLY_GOAL: u32 = 5;
+const DAYS_OFF: [Weekday; 2] = [Weekday::Saturday, Weekday::Sunday];
+
+impl Store {
+    /// The completion stats as Todoist's `GET /tasks/completed/stats`
+    /// body, counted from the account's completed tasks: the days and
+    /// weeks up to today, the streaks over every completion, and karma
+    /// growing by five a task.
+    fn stats(&self) -> Value {
+        let days: Vec<Date> = self.account.completed["items"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|item| {
+                item["completed_at"]
+                    .as_str()?
+                    .parse::<jiff::Timestamp>()
+                    .ok()
+            })
+            .map(|at| at.to_zoned(self.zone.clone()).date())
+            .collect();
+        let on = |day: Date| days.iter().filter(|&&d| d == day).count() as u32;
+        let offset = |day: Date, n: i64| day.checked_add(Span::new().days(n)).unwrap_or(day);
+        let monday_of = |day: Date| offset(day, -i64::from(day.weekday().to_monday_zero_offset()));
+        let monday = monday_of(self.today);
+        let in_week = |from: Date| (0..7).map(|n| on(offset(from, n))).sum::<u32>();
+        let days_items: Vec<Value> = (-6..=0)
+            .map(|n| {
+                let day = offset(self.today, n);
+                json!({ "date": day.to_string(), "items": [], "total_completed": on(day) })
+            })
+            .collect();
+        let week_items: Vec<Value> = (-3..=0)
+            .map(|n| {
+                let from = offset(monday, 7 * n);
+                json!({
+                    "from": from.to_string(),
+                    "to": offset(from, 6).to_string(),
+                    "items": [],
+                    "total_completed": in_week(from),
+                })
+            })
+            .collect();
+        let first = days.iter().min().copied().unwrap_or(self.today);
+        let daily = streaks(first, self.today, 1, |day| {
+            let met = on(day) >= DAILY_GOAL;
+            if !met && DAYS_OFF.contains(&day.weekday()) {
+                None
+            } else {
+                Some(met)
+            }
+        });
+        let weekly = streaks(monday_of(first), monday, 7, |from| {
+            Some(in_week(from) >= WEEKLY_GOAL)
+        });
+        let total = days.len();
+        json!({
+            "days_items": days_items,
+            "week_items": week_items,
+            "project_colors": {},
+            "completed_count": total,
+            "karma": 1000 + 5 * total,
+            "karma_trend": "up",
+            "karma_graph_data": [],
+            "karma_last_update": 5.0,
+            "karma_update_reasons": [],
+            "goals": {
+                "user": USER,
+                "user_id": USER,
+                "daily_goal": DAILY_GOAL,
+                "weekly_goal": WEEKLY_GOAL,
+                "ignore_days": [6, 0],
+                "vacation_mode": 0,
+                "karma_disabled": 0,
+                "current_daily_streak": daily.current,
+                "current_weekly_streak": weekly.current,
+                "last_daily_streak": daily.last,
+                "last_weekly_streak": weekly.last,
+                "max_daily_streak": daily.longest,
+                "max_weekly_streak": weekly.longest,
+            },
+        })
+    }
+}
+
+/// The current, previous and longest streaks as Todoist's `StreakInfo`
+/// bodies.
+struct StreakBodies {
+    current: Value,
+    last: Value,
+    longest: Value,
+}
+
+/// The runs of periods `step` days apart, from `first` to `newest`, that
+/// `met` says met the goal (`None` for one that neither counts nor breaks
+/// a run). The newest period, still under way, breaks no run.
+fn streaks(
+    first: Date,
+    newest: Date,
+    step: i64,
+    met: impl Fn(Date) -> Option<bool>,
+) -> StreakBodies {
+    let mut runs: Vec<(u32, Date, Date)> = Vec::new();
+    let mut run: Option<(u32, Date, Date)> = None;
+    let mut period = first;
+    while period <= newest {
+        match met(period) {
+            Some(true) => {
+                let end = period
+                    .checked_add(Span::new().days(step - 1))
+                    .unwrap_or(period);
+                run = Some(match run {
+                    Some((count, start, _)) => (count + 1, start, end),
+                    None => (1, period, end),
+                });
+            }
+            Some(false) if period < newest => runs.extend(run.take()),
+            _ => {}
+        }
+        let Ok(next) = period.checked_add(Span::new().days(step)) else {
+            break;
+        };
+        period = next;
+    }
+    let body = |run: Option<(u32, Date, Date)>| match run {
+        Some((count, start, end)) => {
+            json!({ "count": count, "start": start.to_string(), "end": end.to_string() })
+        }
+        None => json!({ "count": 0, "start": null, "end": null }),
+    };
+    let longest = runs.iter().chain(&run).max_by_key(|run| run.0).copied();
+    StreakBodies {
+        current: body(run),
+        last: body(runs.last().copied()),
+        longest: body(longest),
     }
 }
 
@@ -626,6 +960,141 @@ enum Step {
     Days(i64),
     Months(i64),
     Weekdays(Vec<Weekday>),
+}
+
+/// A filter query as the demo reads it: terms joined by `&` (binding
+/// tighter), `|` and `!`, grouped by parentheses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Query {
+    Term(String),
+    Not(Box<Query>),
+    And(Box<Query>, Box<Query>),
+    Or(Box<Query>, Box<Query>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Token {
+    Open,
+    Close,
+    And,
+    Or,
+    Not,
+    Term(String),
+}
+
+impl Query {
+    fn parse(query: &str) -> Result<Self, String> {
+        let tokens = tokens(query)?;
+        let mut at = 0;
+        let parsed = Self::or(&tokens, &mut at)?;
+        match tokens.get(at) {
+            None => Ok(parsed),
+            Some(_) => Err(format!("Invalid filter query: {query}")),
+        }
+    }
+
+    fn or(tokens: &[Token], at: &mut usize) -> Result<Self, String> {
+        let mut left = Self::and(tokens, at)?;
+        while tokens.get(*at) == Some(&Token::Or) {
+            *at += 1;
+            left = Self::Or(Box::new(left), Box::new(Self::and(tokens, at)?));
+        }
+        Ok(left)
+    }
+
+    fn and(tokens: &[Token], at: &mut usize) -> Result<Self, String> {
+        let mut left = Self::unary(tokens, at)?;
+        while tokens.get(*at) == Some(&Token::And) {
+            *at += 1;
+            left = Self::And(Box::new(left), Box::new(Self::unary(tokens, at)?));
+        }
+        Ok(left)
+    }
+
+    fn unary(tokens: &[Token], at: &mut usize) -> Result<Self, String> {
+        let token = tokens.get(*at).cloned();
+        *at += 1;
+        match token {
+            Some(Token::Not) => Ok(Self::Not(Box::new(Self::unary(tokens, at)?))),
+            Some(Token::Open) => {
+                let inner = Self::or(tokens, at)?;
+                if tokens.get(*at) != Some(&Token::Close) {
+                    return Err("Invalid filter query: unbalanced parentheses".to_owned());
+                }
+                *at += 1;
+                Ok(inner)
+            }
+            Some(Token::Term(term)) => Ok(Self::Term(term)),
+            _ => Err("Invalid filter query: a term is missing".to_owned()),
+        }
+    }
+
+    /// Every term of the query, in order.
+    fn terms<'q>(&'q self, into: &mut Vec<&'q str>) {
+        match self {
+            Self::Term(term) => into.push(term),
+            Self::Not(inner) => inner.terms(into),
+            Self::And(left, right) | Self::Or(left, right) => {
+                left.terms(into);
+                right.terms(into);
+            }
+        }
+    }
+
+    /// Whether the query holds when each term holds as `term` says.
+    fn holds(&self, term: &dyn Fn(&str) -> bool) -> bool {
+        match self {
+            Self::Term(name) => term(name),
+            Self::Not(inner) => !inner.holds(term),
+            Self::And(left, right) => left.holds(term) && right.holds(term),
+            Self::Or(left, right) => left.holds(term) || right.holds(term),
+        }
+    }
+}
+
+/// The tokens of `query`; a term the demo does not read is an error.
+fn tokens(query: &str) -> Result<Vec<Token>, String> {
+    let mut tokens = Vec::new();
+    let mut term = String::new();
+    let mut chars = query.chars();
+    let end_term = |term: &mut String, tokens: &mut Vec<Token>| -> Result<(), String> {
+        let word = term.trim().to_owned();
+        term.clear();
+        if word.is_empty() {
+            return Ok(());
+        }
+        let lower = word.to_lowercase();
+        let known = matches!(
+            lower.as_str(),
+            "today" | "overdue" | "no date" | "p1" | "p2" | "p3" | "p4"
+        ) || word.len() > 1 && (word.starts_with('#') || word.starts_with('@'));
+        if !known {
+            return Err(format!("Invalid filter query: {word}"));
+        }
+        tokens.push(Token::Term(word));
+        Ok(())
+    };
+    while let Some(c) = chars.next() {
+        let token = match c {
+            '(' => Token::Open,
+            ')' => Token::Close,
+            '&' => Token::And,
+            '|' => Token::Or,
+            '!' => Token::Not,
+            '\\' => {
+                term.extend(chars.next());
+                continue;
+            }
+            _ => {
+                term.push(c);
+                continue;
+            }
+        };
+        end_term(&mut term, &mut tokens)?;
+        tokens.push(token);
+    }
+    end_term(&mut term, &mut tokens)?;
+    Ok(tokens)
 }
 
 /// The weekday `word` names, as `mon` or `monday`, in any case.
@@ -833,6 +1302,44 @@ fn labels() -> Vec<Value> {
             "color": "grey",
             "item_order": order,
             "is_favorite": *name == "deep-work",
+            "is_deleted": false,
+        })
+    })
+    .collect()
+}
+
+/// Three saved filters: a favourite, one whose query has a comma, and one
+/// frozen over the plan's limit.
+fn filters() -> Vec<Value> {
+    [
+        ("f-focus", "Focus", "today | overdue", 1, true, false),
+        (
+            "f-out",
+            "Calls and errands",
+            "@phone, @errand & !no date",
+            0,
+            false,
+            false,
+        ),
+        (
+            "f-home",
+            "Home priorities",
+            "#Home & (p1 | p2)",
+            2,
+            false,
+            true,
+        ),
+    ]
+    .into_iter()
+    .map(|(id, name, query, order, favourite, frozen)| {
+        json!({
+            "id": id,
+            "name": name,
+            "query": query,
+            "color": "charcoal",
+            "item_order": order,
+            "is_favorite": favourite,
+            "is_frozen": frozen,
             "is_deleted": false,
         })
     })

@@ -2,7 +2,7 @@
 source: tests/messages.rs
 expression: app.backend()
 ---
-" [1] Inbox │ [2] Today │ [3] Upcoming │ [4] Projects │ [5] Labels  sync failing "
+" [1] │ [2] Today │ [3] │ [4] │ [5] │ [6]                           sync failing "
 "┌Today─────────────────────────────────────────────────────────────────────────┐"
 "│▲ Overdue (8)                                                                 │"
 "┌ Messages ────────────────────────────────────────────────────────────────────┐"

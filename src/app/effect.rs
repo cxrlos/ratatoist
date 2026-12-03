@@ -1,7 +1,7 @@
 use super::compose::Writing;
 use crate::release::Record;
-use crate::todoist::CompletedQuery;
 use crate::todoist::sync::{SyncCommand, SyncRequest};
+use crate::todoist::{ActivityQuery, CompletedQuery};
 
 /// A request to the outside world. The runtime carries it out and, where
 /// noted, sends the answer back as an [`super::Event`].
@@ -26,6 +26,19 @@ pub enum Effect {
     },
     /// Answered by [`super::Event::CompletedTasks`].
     FetchCompletedTasks(CompletedQuery),
+    /// Ask Todoist for the tasks of part `part` (one comma-free query) of
+    /// run `seq` of a filter list. Answered by
+    /// [`super::Event::FilterResults`].
+    FetchFilter {
+        seq: u64,
+        part: usize,
+        query: String,
+    },
+    /// Ask for the completion stats. Answered by [`super::Event::Stats`].
+    FetchStats,
+    /// Ask for one page of an activity log. Answered by
+    /// [`super::Event::Activity`].
+    FetchActivity(ActivityQuery),
     /// Open the live-updates connection. Each message arrives as
     /// [`super::Event::Live`].
     OpenLive {

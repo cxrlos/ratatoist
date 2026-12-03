@@ -186,21 +186,30 @@ const GLOBAL: &[Context] = &[Context::Global];
 const LIST: &[Context] = &[Context::List];
 const DETAIL: &[Context] = &[Context::Detail];
 const PANES: &[Context] = &[Context::List, Context::Detail];
-/// Moves go through every list: tasks, the detail's rows, and the Projects
-/// and Labels screens.
-const MOVES: &[Context] = &[Context::List, Context::Detail, Context::Browse];
+/// Moves go through every list: tasks, the detail's rows, the Projects and
+/// Labels screens, and the Analytics screen's lines.
+const MOVES: &[Context] = &[
+    Context::List,
+    Context::Detail,
+    Context::Browse,
+    Context::Analytics,
+];
 /// The screens whose rows open a task list.
 const OPENS: &[Context] = &[Context::Browse];
 /// The rows that fold: subtasks and group headers, and folders.
 const FOLDS: &[Context] = &[Context::List, Context::Browse];
 const PROJECTS: &[Context] = &[Context::Projects];
 const UPCOMING: &[Context] = &[Context::Upcoming];
+const SELECTION: &[Context] = &[Context::Selection];
+const TRIAGE: &[Context] = &[Context::Triage];
 const OVERLAY: &[Context] = &[Context::Overlay];
-/// Esc steps back from everything but the top level of a screen.
+/// Esc steps back from everything but the top level of a screen, and
+/// leaves triage.
 const CLOSES: &[Context] = &[
     Context::List,
     Context::Detail,
     Context::Browse,
+    Context::Triage,
     Context::Overlay,
 ];
 
@@ -226,10 +235,12 @@ pub enum OverlayKind {
     Settings,
     /// The quick-add line and its completions.
     QuickAdd,
+    /// A project's activity log, which scrolls.
+    Activity,
 }
 
 impl OverlayKind {
-    pub const ALL: [OverlayKind; 10] = [
+    pub const ALL: [OverlayKind; 11] = [
         OverlayKind::Cheatsheet,
         OverlayKind::List,
         OverlayKind::MultiList,
@@ -240,6 +251,7 @@ impl OverlayKind {
         OverlayKind::Search,
         OverlayKind::Settings,
         OverlayKind::QuickAdd,
+        OverlayKind::Activity,
     ];
 
     /// The kind of `modal`, or `None` for the which-key popup, which only
@@ -257,6 +269,7 @@ impl OverlayKind {
             Modal::Search(_) => OverlayKind::Search,
             Modal::Settings { .. } => OverlayKind::Settings,
             Modal::QuickAdd(_) => OverlayKind::QuickAdd,
+            Modal::Activity(_) => OverlayKind::Activity,
         })
     }
 }
@@ -273,6 +286,7 @@ const SCROLLING: &[OverlayKind] = &[
     OverlayKind::Search,
     OverlayKind::Settings,
     OverlayKind::QuickAdd,
+    OverlayKind::Activity,
 ];
 /// The overlays Enter chooses or submits in.
 const ACCEPTING: &[OverlayKind] = &[
@@ -630,7 +644,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         contexts: PANES,
         overlays: &[],
         default_keys: &[&[Key::char('x')]],
-        available: has_focused_task,
+        available: has_task_or_marks,
     },
     ActionSpec {
         action: Action::AddTask,
@@ -642,7 +656,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         contexts: PANES,
         overlays: &[],
         default_keys: &[&[Key::char('a')]],
-        available: always,
+        available: nothing_marked,
     },
     ActionSpec {
         action: Action::Edit(Editable::Priority),
@@ -654,7 +668,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         contexts: PANES,
         overlays: &[],
         default_keys: &[&[Key::char('p')]],
-        available: has_focused_task,
+        available: has_task_or_marks,
     },
     ActionSpec {
         action: Action::Edit(Editable::DueDate),
@@ -666,7 +680,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         contexts: PANES,
         overlays: &[],
         default_keys: &[&[Key::char('d')], &[Key::char('t'), Key::char('d')]],
-        available: has_focused_task,
+        available: has_task_or_marks,
     },
     ActionSpec {
         action: Action::Edit(Editable::Content),
@@ -678,7 +692,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         contexts: PANES,
         overlays: &[],
         default_keys: &[&[Key::char('e')]],
-        available: has_focused_task,
+        available: edits_one_task,
     },
     ActionSpec {
         action: Action::Edit(Editable::Description),
@@ -690,7 +704,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         contexts: PANES,
         overlays: &[],
         default_keys: &[&[Key::char('E')]],
-        available: has_focused_task,
+        available: edits_one_task,
     },
     ActionSpec {
         action: Action::Comment,
@@ -702,7 +716,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         contexts: PANES,
         overlays: &[],
         default_keys: &[&[Key::char('c')]],
-        available: has_focused_task,
+        available: edits_one_task,
     },
     ActionSpec {
         action: Action::Edit(Editable::Labels),
@@ -714,7 +728,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         contexts: PANES,
         overlays: &[],
         default_keys: &[&[Key::char('L')]],
-        available: has_focused_task,
+        available: has_task_or_marks,
     },
     ActionSpec {
         action: Action::MoveTask,
@@ -726,7 +740,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         contexts: PANES,
         overlays: &[],
         default_keys: &[&[Key::char('m')]],
-        available: has_focused_task,
+        available: has_task_or_marks,
     },
     ActionSpec {
         action: Action::Edit(Editable::Deadline),
@@ -738,7 +752,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         contexts: PANES,
         overlays: &[],
         default_keys: &[&[Key::char('D')]],
-        available: has_focused_task,
+        available: edits_one_task,
     },
     ActionSpec {
         action: Action::EditReminders,
@@ -750,7 +764,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         contexts: PANES,
         overlays: &[],
         default_keys: &[&[Key::char('r')]],
-        available: app::can_edit_reminders,
+        available: |state| nothing_marked(state) && app::can_edit_reminders(state),
     },
     ActionSpec {
         action: Action::Reschedule(RescheduleTo::Today),
@@ -909,6 +923,90 @@ pub static ACTIONS: &[ActionSpec] = &[
         available: has_focused_project,
     },
     ActionSpec {
+        action: Action::ShowActivity,
+        id: "show-activity",
+        description: "Show the focused project's activity",
+        label: "activity",
+        group: Group::Screen,
+        hint: None,
+        contexts: PROJECTS,
+        overlays: &[],
+        default_keys: &[&[Key::char('A')]],
+        available: app::can_show_activity,
+    },
+    ActionSpec {
+        action: Action::StartSelection,
+        id: "start-selection",
+        description: "Mark the focused task and start selecting",
+        label: "mark tasks",
+        group: Group::Screen,
+        hint: None,
+        contexts: LIST,
+        overlays: &[],
+        default_keys: &[&[Key::char('V')]],
+        available: app::can_start_selection,
+    },
+    ActionSpec {
+        action: Action::ToggleMark,
+        id: "toggle-mark",
+        description: "Mark or unmark the focused task",
+        label: "mark / unmark",
+        group: Group::Screen,
+        hint: views("mark"),
+        contexts: SELECTION,
+        overlays: &[],
+        default_keys: &[&[Key::char('V')], &[Key::char(' ')]],
+        available: app::can_toggle_mark,
+    },
+    ActionSpec {
+        action: Action::ClearSelection,
+        id: "clear-selection",
+        description: "Unmark every task",
+        label: "unmark all",
+        group: Group::Screen,
+        hint: does("unmark all"),
+        contexts: SELECTION,
+        overlays: &[],
+        default_keys: &[&[Key::named(KeyCode::Esc)]],
+        available: app::can_clear_selection,
+    },
+    ActionSpec {
+        action: Action::StartTriage,
+        id: "start-triage",
+        description: "Step through this list one task at a time",
+        label: "triage",
+        group: Group::Screen,
+        hint: None,
+        contexts: LIST,
+        overlays: &[],
+        default_keys: &[&[Key::char('T')]],
+        available: app::can_start_triage,
+    },
+    ActionSpec {
+        action: Action::NextTask,
+        id: "next-task",
+        description: "Step to the next task",
+        label: "next / previous task",
+        group: Group::Move,
+        hint: None,
+        contexts: TRIAGE,
+        overlays: &[],
+        default_keys: &[&[Key::char('j')]],
+        available: app::can_step_triage,
+    },
+    ActionSpec {
+        action: Action::PreviousTask,
+        id: "previous-task",
+        description: "Step back to the previous task",
+        label: "next / previous task",
+        group: Group::Move,
+        hint: None,
+        contexts: TRIAGE,
+        overlays: &[],
+        default_keys: &[&[Key::char('k')]],
+        available: app::can_step_triage,
+    },
+    ActionSpec {
         action: Action::ShowScreen(Screen::Inbox),
         id: "show-inbox",
         description: "Show the Inbox",
@@ -959,7 +1057,7 @@ pub static ACTIONS: &[ActionSpec] = &[
     ActionSpec {
         action: Action::ShowScreen(Screen::Labels),
         id: "show-labels",
-        description: "Show Labels",
+        description: "Show Filters & labels",
         label: "screens",
         group: Group::App,
         hint: None,
@@ -967,6 +1065,18 @@ pub static ACTIONS: &[ActionSpec] = &[
         overlays: &[],
         default_keys: &[&[Key::char('5')]],
         available: |state| state.screen != Screen::Labels,
+    },
+    ActionSpec {
+        action: Action::ShowScreen(Screen::Analytics),
+        id: "show-analytics",
+        description: "Show Analytics",
+        label: "screens",
+        group: Group::App,
+        hint: None,
+        contexts: GLOBAL,
+        overlays: &[],
+        default_keys: &[&[Key::char('6')]],
+        available: |state| state.screen != Screen::Analytics,
     },
     ActionSpec {
         action: Action::Resync,
@@ -1015,6 +1125,18 @@ pub static ACTIONS: &[ActionSpec] = &[
         overlays: &[],
         default_keys: &[&[Key::char('/')]],
         available: always,
+    },
+    ActionSpec {
+        action: Action::QueryFilter,
+        id: "query-filter",
+        description: "Run a filter query and list its tasks",
+        label: "filter query",
+        group: Group::App,
+        hint: None,
+        contexts: GLOBAL,
+        overlays: &[],
+        default_keys: &[&[Key::char('F')]],
+        available: app::can_query_filter,
     },
     ActionSpec {
         action: Action::Undo,
@@ -1076,6 +1198,18 @@ pub static ACTIONS: &[ActionSpec] = &[
         overlays: &[],
         default_keys: &[],
         available: |state| state.listed_oldest_completed().is_some(),
+    },
+    ActionSpec {
+        action: Action::LoadOlderActivity,
+        id: "load-older-activity",
+        description: "Load older activity",
+        label: "older activity",
+        group: Group::Screen,
+        hint: None,
+        contexts: &[Context::Detail, Context::Overlay],
+        overlays: &[OverlayKind::Activity],
+        default_keys: &[],
+        available: app::can_load_older_activity,
     },
     ActionSpec {
         action: Action::SkipRelease,
@@ -1224,6 +1358,8 @@ pub static STANDARD: &[(Action, &[&[Key]])] = &[
     (Action::AddTask, &[&[Key::ctrl('a')]]),
     (Action::ToggleFold, &[&[Key::char(' ')]]),
     (Action::ShowPalette, &[&[Key::ctrl('k')]]),
+    (Action::NextTask, &[&[Key::named(KeyCode::Down)]]),
+    (Action::PreviousTask, &[&[Key::named(KeyCode::Up)]]),
 ];
 
 fn always(_: &State) -> bool {
@@ -1241,6 +1377,23 @@ fn has_focused_task(state: &State) -> bool {
         && state
             .selected_task()
             .is_some_and(|task| !app::is_being_added(state, &task.id))
+}
+
+/// Whether a task edit that can apply to many tasks has tasks to apply
+/// to: the marked ones, or else the focused task.
+fn has_task_or_marks(state: &State) -> bool {
+    !state.selection.is_empty() || has_focused_task(state)
+}
+
+/// Whether nothing is marked, so the edits of one task can run.
+fn nothing_marked(state: &State) -> bool {
+    state.selection.is_empty()
+}
+
+/// Whether an edit of one task alone can run: a task is focused and none
+/// is marked.
+fn edits_one_task(state: &State) -> bool {
+    nothing_marked(state) && has_focused_task(state)
 }
 
 /// Whether the Projects tree focuses a project.
@@ -1311,10 +1464,12 @@ fn search_hits(state: &State, search: &app::Search) -> usize {
         .sum()
 }
 
-/// Whether Esc has something to close or step back from: an overlay, the
-/// detail, a list filter, or a list opened from Projects or Labels.
+/// Whether Esc has something to close or step back from: an overlay,
+/// triage, the detail, a list filter, or a list opened from Projects or
+/// Labels.
 fn can_close(state: &State) -> bool {
     state.top_modal().is_some()
+        || state.triage.is_some()
         || state.active_pane == Pane::Detail
         || (state.active_pane == Pane::Tasks
             && (state.list_filter != ListFilter::default()
@@ -1411,7 +1566,7 @@ mod tests {
     /// Keys later milestones claim stay unbound outside overlays.
     #[test]
     fn reserved_keys_stay_unbound() {
-        let reserved = ['F', 'V', 'o', 'y', '6'];
+        let reserved = ['o', 'y'];
         for preset in Preset::ALL {
             for spec in ACTIONS.iter().filter(|spec| spec.contexts != OVERLAY) {
                 for keys in preset.default_keys(spec) {

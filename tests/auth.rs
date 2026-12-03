@@ -9,10 +9,11 @@ use futures_util::Stream;
 use ratatoist::auth::keyring::{Keyring, KeyringError, MemoryKeyring};
 use ratatoist::auth::{self, ApiToken, AuthError, Resolved, Source};
 use ratatoist::cli::AuthCommand;
-use ratatoist::todoist::model::{Comment, Task, UserInfo};
+use ratatoist::todoist::model::{Comment, CompletedStats, Task, UserInfo};
 use ratatoist::todoist::sync::{SyncRequest, SyncResponse};
 use ratatoist::todoist::{
-    ClientConfig, ClientError, CompletedQuery, HttpClient, LiveMessage, TodoistClient,
+    ActivityPage, ActivityQuery, ClientConfig, ClientError, CompletedQuery, HttpClient,
+    LiveMessage, TodoistClient,
 };
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -137,6 +138,18 @@ impl TodoistClient for StubClient {
     }
 
     async fn quick_add(&self, _: &str) -> Result<Task, ClientError> {
+        Err(ClientError::Other("not used".to_owned()))
+    }
+
+    async fn filter_tasks(&self, _: &str) -> Result<Vec<Task>, ClientError> {
+        Err(ClientError::Other("not used".to_owned()))
+    }
+
+    async fn completed_stats(&self) -> Result<CompletedStats, ClientError> {
+        Err(ClientError::Other("not used".to_owned()))
+    }
+
+    async fn activities(&self, _: ActivityQuery) -> Result<ActivityPage, ClientError> {
         Err(ClientError::Other("not used".to_owned()))
     }
 

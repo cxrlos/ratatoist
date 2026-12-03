@@ -1,0 +1,28 @@
+---
+source: tests/filters.rs
+expression: "two_groups(80, 24).await.backend()"
+---
+" [1] │ [2] │ [3] │ [4] │ [5] Filters & labels │ [6]      polling, synced 0s ago "
+"┌Calls and errands─────────────────────────────────────────────────────────────┐"
+"│@phone (4)                                                                    │"
+"│› ○ Call the plumber about the leaking tap  @ph… today ▮▮▯ P2 Inbox           │"
+"│  ○ Réserver la crêperie pour l'anniversaire d… Nov 26 ▮▮▯ P2 Inbox           │"
+"│  ○ Get three quotes for the plumbing  @phone…  Nov 20 ▮▮▮ P1 Kitchen renovat…│"
+"│  ○ Book the physio appointment  @phone @he… yesterday ▮▮▯ P2 Fitness         │"
+"│@errand & !no date (2)                                                        │"
+"│  ○ Return the library books  @errand           Nov 21 ▮▯▯ P3 Inbox           │"
+"│  ○ 🎂 Order a cake for Saturday  @errand Nov 27 12:00 ▮▮▮ P1 Inbox           │" Hidden by multi-width symbols: [(6, " ")]
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"└──────────────────────────────────────────────────────────────────────────────┘"
+" Move │ j down  k up  gg top  G bottom  C-d/C-u page  h/l pane                  "
+" Do   │ Enter open  Esc close  ? keys  : palette  / search  u undo  q quit      "
+" View │ z fold  f filter  vs sort  x complete  a add  p priority  d due         "
