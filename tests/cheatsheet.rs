@@ -173,8 +173,10 @@ fn every_action_with_a_key_is_listed_in_its_group() {
                 let Some((shown, _)) = line.split_once(&format!("  {}", spec.label)) else {
                     return false;
                 };
-                // A key that is itself `/` or `,` is shown alone.
-                let shown = shown.trim();
+                // Short entries share a line, so the keys are the last word
+                // before the label. A key that is itself `/` or `,` is
+                // shown alone.
+                let shown = shown.split_whitespace().last().unwrap_or_default();
                 let parts: Vec<&str> = shown.split(['/', ',']).collect();
                 keys.iter()
                     .all(|key| shown == key || parts.contains(&key.as_str()))

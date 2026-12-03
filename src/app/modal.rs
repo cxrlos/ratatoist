@@ -1,3 +1,4 @@
+use super::activity::ActivityOverlay;
 use super::confirm::Confirm;
 use super::palette::Palette;
 use super::picker::Picker;
@@ -31,4 +32,6 @@ pub enum Modal {
     Settings { scroll: u16 },
     /// The quick-add line.
     QuickAdd(QuickAdd),
+    /// A project's activity log.
+    Activity(ActivityOverlay),
 }

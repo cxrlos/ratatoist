@@ -16,8 +16,8 @@ use ratatoist::todoist::fake::CommandMatch;
 use ratatoist::todoist::model::{CompletedTasksResponse, Paginated, Task, UserInfo};
 use ratatoist::todoist::sync::{SyncCommand, SyncCommandError, SyncRequest, SyncResponse};
 use ratatoist::todoist::{
-    ClientConfig, ClientError, CompletedQuery, CompletedWindow, FakeClient, HttpClient,
-    LiveMessage, TodoistClient,
+    ActivityObject, ActivityPage, ActivityQuery, ClientConfig, ClientError, CompletedQuery,
+    CompletedWindow, FakeClient, HttpClient, LiveMessage, TodoistClient,
 };
 use serde_json::{Value, json};
 use wiremock::matchers::{body_json, header, method, path, query_param, query_param_is_missing};
@@ -1018,4 +1018,206 @@ async fn a_socket_that_stayed_up_30_seconds_reconnects_after_a_second() {
 
     let waited = dropped.elapsed();
     assert!(waited <= Duration::from_secs(2), "{waited:?}");
+}
+
+#[tokio::test]
+async fn filter_tasks_send_one_query_and_follow_the_cursor() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/tasks/filter"))
+        .and(query_param("query", "today | @phone & p1"))
+        .and(query_param("limit", "200"))
+        .and(query_param_is_missing("cursor"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "results": [{ "id": "t1", "content": "first page" }],
+            "next_cursor": "a+b/c=d",
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/tasks/filter"))
+        .and(query_param("query", "today | @phone & p1"))
+        .and(query_param("limit", "200"))
+        .and(query_param("cursor", "a+b/c=d"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "results": [{ "id": "t2", "content": "last page" }],
+            "next_cursor": null,
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let tasks = client_for(&server)
+        .filter_tasks("today | @phone & p1")
+        .await
+        .unwrap();
+
+    let ids: Vec<&str> = tasks.iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids, ["t1", "t2"]);
+}
+
+#[tokio::test]
+async fn completed_stats_read_karma_goals_and_streaks() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/tasks/completed/stats"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "days_items": [{ "date": "2026-11-22", "items": [], "total_completed": 3 }],
+            "week_items": [{
+                "from": "2026-11-16", "to": "2026-11-22", "items": [], "total_completed": 12
+            }],
+            "project_colors": {},
+            "completed_count": 1200,
+            "karma": 5021.5,
+            "karma_trend": "up",
+            "karma_graph_data": [{ "date": "2026-11-22", "karma_avg": 5000 }],
+            "karma_last_update": 12.0,
+            "karma_update_reasons": [],
+            "goals": {
+                "user": "Mara", "user_id": "u-mara",
+                "daily_goal": 5, "weekly_goal": 25, "ignore_days": [6, 7],
+                "vacation_mode": 0, "karma_disabled": 0,
+                "current_daily_streak": { "count": 2, "start": "2026-11-21", "end": "2026-11-22" },
+                "current_weekly_streak": { "count": 0, "start": null, "end": null },
+                "last_daily_streak": { "count": 4 },
+                "last_weekly_streak": { "count": 1 },
+                "max_daily_streak": { "count": 9, "start": "2026-10-01", "end": "2026-10-09" },
+                "max_weekly_streak": { "count": 3 }
+            }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let stats = client_for(&server).completed_stats().await.unwrap();
+
+    assert_eq!(stats.karma, 5021.5);
+    assert_eq!(stats.days_items[0].total_completed, 3);
+    assert_eq!(stats.week_items[0].from, "2026-11-16");
+    assert_eq!(stats.goals.ignore_days, [6, 7]);
+    assert_eq!(stats.goals.current_daily_streak.count, 2);
+    assert_eq!(stats.goals.current_weekly_streak.start, None);
+    assert_eq!(
+        stats.goals.max_daily_streak.end.as_deref(),
+        Some("2026-10-09")
+    );
+}
+
+#[tokio::test]
+async fn a_task_s_activities_ask_for_the_item_and_its_children() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/activities"))
+        .and(query_param("limit", "50"))
+        .and(query_param("object_type", "item"))
+        .and(query_param("object_id", "t-1"))
+        .and(query_param("include_child_objects", "true"))
+        .and(query_param("cursor", "x+y/z="))
+        .and(query_param_is_missing("parent_project_id"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "results": [{
+                "id": 7,
+                "object_type": "item",
+                "object_id": "t-1",
+                "event_type": "updated",
+                "event_date": "2026-11-20T14:02:00Z",
+                "parent_project_id": "p-home",
+                "parent_item_id": null,
+                "initiator_id": null,
+                "extra_data": { "content": "b", "last_content": "a" }
+            }],
+            "next_cursor": "older",
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let page = client_for(&server)
+        .activities(ActivityQuery {
+            object: ActivityObject::Task("t-1".to_owned()),
+            cursor: Some("x+y/z=".to_owned()),
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(page.next_cursor.as_deref(), Some("older"));
+    assert_eq!(page.events[0].id, Some(7));
+    assert_eq!(page.events[0].event_type, "updated");
+    assert_eq!(
+        page.events[0].extra_data.as_ref().unwrap()["last_content"],
+        "a"
+    );
+}
+
+#[tokio::test]
+async fn a_project_s_activities_ask_for_the_project_and_its_parent_object() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/activities"))
+        .and(query_param("limit", "50"))
+        .and(query_param("parent_project_id", "p-home"))
+        .and(query_param("include_parent_object", "true"))
+        .and(query_param_is_missing("object_type"))
+        .and(query_param_is_missing("cursor"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "results": [],
+            "next_cursor": null,
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let page = client_for(&server)
+        .activities(ActivityQuery {
+            object: ActivityObject::Project("p-home".to_owned()),
+            cursor: None,
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(page, ActivityPage::default());
+}
+
+#[tokio::test]
+async fn the_fake_client_serves_and_records_the_new_reads() {
+    let client = FakeClient::new()
+        .with_filter_tasks(
+            "p1",
+            json!({ "results": [{ "id": "t1" }], "next_cursor": null }),
+        )
+        .with_completed_stats(json!({ "karma": 10.0 }))
+        .with_activities(
+            None,
+            json!({ "results": [{ "id": 1 }], "next_cursor": "c" }),
+        );
+    client.fail_filter_tasks(
+        "bad",
+        ClientError::Http {
+            status: 400,
+            message: "Invalid query".to_owned(),
+        },
+    );
+    let query = ActivityQuery {
+        object: ActivityObject::Task("t1".to_owned()),
+        cursor: None,
+    };
+
+    let tasks = client.filter_tasks("p1").await.unwrap();
+    let rejected = client.filter_tasks("bad").await;
+    let unknown = client.filter_tasks("today").await.unwrap();
+    let stats = client.completed_stats().await.unwrap();
+    let page = client.activities(query.clone()).await.unwrap();
+
+    assert_eq!(tasks[0].id, "t1");
+    assert!(matches!(
+        rejected,
+        Err(ClientError::Http { status: 400, .. })
+    ));
+    assert!(unknown.is_empty());
+    assert_eq!(stats.karma, 10.0);
+    assert_eq!(page.next_cursor.as_deref(), Some("c"));
+    assert_eq!(client.filter_queries(), ["p1", "bad", "today"]);
+    assert_eq!(client.completed_stats_reads(), 1);
+    assert_eq!(client.activity_queries(), [query]);
 }

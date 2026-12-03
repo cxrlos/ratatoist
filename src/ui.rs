@@ -1,5 +1,7 @@
 //! Rendering: a pure function of [`State`].
 
+mod activity;
+mod analytics;
 pub mod browse;
 pub mod cheatsheet;
 pub mod confirm;
@@ -68,6 +70,7 @@ pub fn draw(frame: &mut Frame, state: &State) {
             Modal::Search(search) => search::render(state, search, frame, body_area),
             Modal::Settings { scroll } => settings::render(state, *scroll, frame, body_area),
             Modal::QuickAdd(quick_add) => quick_add::render(state, quick_add, frame, body_area),
+            Modal::Activity(overlay) => activity::render(state, overlay, frame, body_area),
         }
     }
     hints::render(state, frame, bar_area);
@@ -94,6 +97,7 @@ fn render_body(state: &State, frame: &mut Frame, area: Rect) {
         return;
     }
     match (state.screen, state.active_pane) {
+        (Screen::Analytics, _) => analytics::render(state, frame, area),
         (Screen::Labels, Pane::Browse) => browse::render_labels(state, frame, area),
         (_, Pane::Browse) => browse::render_projects(state, frame, area),
         _ => list::render(state, frame, area),

@@ -1,5 +1,6 @@
 //! A [`TodoistClient`] that never touches the network.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -7,9 +8,11 @@ use futures_util::{Stream, StreamExt};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use super::model::{Comment, CompletedTasksResponse, Paginated, Task, UserInfo};
+use super::model::{
+    Activity, Comment, CompletedStats, CompletedTasksResponse, Paginated, Task, UserInfo,
+};
 use super::sync::{SyncCommand, SyncCommandError, SyncCommandResult, SyncRequest, SyncResponse};
-use super::{ClientError, CompletedQuery, LiveMessage, TodoistClient};
+use super::{ActivityPage, ActivityQuery, ClientError, CompletedQuery, LiveMessage, TodoistClient};
 
 /// Answers from the JSON it was given (response bodies in Todoist's v1
 /// shapes) and with an empty account for anything it was not. It records
@@ -43,6 +46,15 @@ struct Shared {
     reads: usize,
     syncs_held: bool,
     live: Vec<(Duration, LiveMessage)>,
+    filter_results: HashMap<String, Value>,
+    filter_failures: HashMap<String, ClientError>,
+    filter_queries: Vec<String>,
+    completed_stats: Option<Value>,
+    completed_stats_failure: Option<ClientError>,
+    completed_stats_reads: usize,
+    activity_pages: HashMap<Option<String>, Value>,
+    activities_failure: Option<ClientError>,
+    activity_queries: Vec<ActivityQuery>,
 }
 
 impl FakeClient {
@@ -125,6 +137,62 @@ impl FakeClient {
     /// How many syncs carried no commands: reads, not writes.
     pub fn reads(&self) -> usize {
         self.shared().reads
+    }
+
+    /// The tasks `GET /tasks/filter` answers for `query`, as one page body
+    /// (`results` and `next_cursor`). A query with no body answers no tasks.
+    pub fn with_filter_tasks(self, query: &str, body: Value) -> Self {
+        self.shared().filter_results.insert(query.to_owned(), body);
+        self
+    }
+
+    /// From now on, the filter query `query` fails with `error`.
+    pub fn fail_filter_tasks(&self, query: &str, error: ClientError) {
+        self.shared()
+            .filter_failures
+            .insert(query.to_owned(), error);
+    }
+
+    /// Every filter query asked for so far, oldest first.
+    pub fn filter_queries(&self) -> Vec<String> {
+        self.shared().filter_queries.clone()
+    }
+
+    /// The `GET /tasks/completed/stats` body. Without one, the stats are
+    /// all zero.
+    pub fn with_completed_stats(self, body: Value) -> Self {
+        self.shared().completed_stats = Some(body);
+        self
+    }
+
+    /// From now on, every stats read fails with `error`.
+    pub fn fail_completed_stats(&self, error: ClientError) {
+        self.shared().completed_stats_failure = Some(error);
+    }
+
+    /// How many times the stats were asked for.
+    pub fn completed_stats_reads(&self) -> usize {
+        self.shared().completed_stats_reads
+    }
+
+    /// The `GET /activities` page served for the cursor `cursor` (`None`
+    /// for the first page), whatever the object. A cursor with no page
+    /// answers an empty last page.
+    pub fn with_activities(self, cursor: Option<&str>, body: Value) -> Self {
+        self.shared()
+            .activity_pages
+            .insert(cursor.map(str::to_owned), body);
+        self
+    }
+
+    /// From now on, every activity read fails with `error`.
+    pub fn fail_activities(&self, error: ClientError) {
+        self.shared().activities_failure = Some(error);
+    }
+
+    /// Every activity query asked for so far, oldest first.
+    pub fn activity_queries(&self) -> Vec<ActivityQuery> {
+        self.shared().activity_queries.clone()
     }
 
     fn shared(&self) -> MutexGuard<'_, Shared> {
@@ -218,6 +286,48 @@ impl TodoistClient for FakeClient {
                 content: text.to_owned(),
                 ..Task::default()
             }),
+        }
+    }
+
+    async fn filter_tasks(&self, query: &str) -> Result<Vec<Task>, ClientError> {
+        let mut shared = self.shared();
+        shared.filter_queries.push(query.to_owned());
+        if let Some(error) = shared.filter_failures.get(query).cloned() {
+            return Err(error);
+        }
+        match shared.filter_results.get(query).cloned() {
+            Some(body) => Ok(decode::<Paginated<Task>>(body)?.results),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    async fn completed_stats(&self) -> Result<CompletedStats, ClientError> {
+        let mut shared = self.shared();
+        shared.completed_stats_reads += 1;
+        if let Some(error) = shared.completed_stats_failure.clone() {
+            return Err(error);
+        }
+        match shared.completed_stats.clone() {
+            Some(body) => decode(body),
+            None => Ok(CompletedStats::default()),
+        }
+    }
+
+    async fn activities(&self, query: ActivityQuery) -> Result<ActivityPage, ClientError> {
+        let mut shared = self.shared();
+        shared.activity_queries.push(query.clone());
+        if let Some(error) = shared.activities_failure.clone() {
+            return Err(error);
+        }
+        match shared.activity_pages.get(&query.cursor).cloned() {
+            Some(body) => {
+                let page: Paginated<Activity> = decode(body)?;
+                Ok(ActivityPage {
+                    events: page.results,
+                    next_cursor: page.next_cursor,
+                })
+            }
+            None => Ok(ActivityPage::default()),
         }
     }
 

@@ -272,7 +272,7 @@ impl State {
                 self.label_focus = Some(row.name.clone());
                 self.opened_label = Some(row.name);
             }
-            Screen::Inbox | Screen::Today | Screen::Upcoming => return false,
+            Screen::Inbox | Screen::Today | Screen::Upcoming | Screen::Analytics => return false,
         }
         self.active_pane = Pane::Tasks;
         self.list_filter = ListFilter::default();

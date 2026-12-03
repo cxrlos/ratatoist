@@ -672,7 +672,8 @@ fn unknown_actions_and_contexts_warn() {
         warnings("[keys.sidebar]\nquit = \"Q\"\n"),
         [
             "config.toml:1:7: unknown context `[keys.sidebar]` is ignored; [keys] takes `preset` \
-             and the contexts global, list, detail, browse, projects, upcoming, overlay"
+             and the contexts global, list, detail, browse, projects, upcoming, selection, \
+             triage, analytics, overlay"
         ]
     );
     assert_eq!(
@@ -736,4 +737,40 @@ fn no_key_is_bound_outside_the_registry() {
         offenders.is_empty(),
         "a KeyCode::Char match outside src/keys/ binds a key the registry does not know"
     );
+}
+
+#[test]
+fn six_shows_analytics_whose_keys_are_its_own_and_everywhere() {
+    for preset in Preset::ALL {
+        let mut app = in_preset(preset);
+
+        send(&mut app, [key('6')]);
+
+        assert_eq!(app.state().screen, Screen::Analytics);
+        assert_eq!(
+            ratatoist::keys::active_contexts(app.state()),
+            [
+                ratatoist::keys::Context::Analytics,
+                ratatoist::keys::Context::Global
+            ]
+        );
+        assert!(send(&mut app, [key('j'), key('G')]).is_empty());
+    }
+}
+
+#[test]
+fn the_keys_of_features_still_to_come_change_nothing_yet() {
+    let mut app = vim();
+    send(&mut app, [key('1')]);
+    let before = selected(&app);
+
+    for c in ['F', 'V', 'T'] {
+        assert!(send(&mut app, [key(c)]).is_empty(), "{c}");
+        assert_eq!(app.state().modals, [], "{c}");
+    }
+    send(&mut app, [key('4')]);
+    assert!(send(&mut app, [key('A')]).is_empty());
+    assert_eq!(app.state().modals, []);
+    send(&mut app, [key('1')]);
+    assert_eq!(selected(&app), before);
 }

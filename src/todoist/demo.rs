@@ -12,9 +12,12 @@ use jiff::{Span, Zoned};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use super::model::{Comment, CompletedTasksResponse, Task, UserInfo};
+use super::model::{Comment, CompletedStats, CompletedTasksResponse, Task, UserInfo};
 use super::sync::{SyncCommand, SyncRequest, SyncResponse};
-use super::{ClientError, CompletedQuery, FakeClient, LiveMessage, TodoistClient};
+use super::{
+    ActivityPage, ActivityQuery, ClientError, CompletedQuery, FakeClient, LiveMessage,
+    TodoistClient,
+};
 
 /// The moment tests build and render the demo account at: Monday
 /// 2026-11-23, 09:00 local time.
@@ -213,6 +216,18 @@ impl TodoistClient for DemoClient {
     async fn quick_add(&self, text: &str) -> Result<Task, ClientError> {
         let item = self.store().quick_add(text);
         decode(item)
+    }
+
+    async fn filter_tasks(&self, _query: &str) -> Result<Vec<Task>, ClientError> {
+        Ok(Vec::new())
+    }
+
+    async fn completed_stats(&self) -> Result<CompletedStats, ClientError> {
+        Ok(CompletedStats::default())
+    }
+
+    async fn activities(&self, _query: ActivityQuery) -> Result<ActivityPage, ClientError> {
+        Ok(ActivityPage::default())
     }
 
     fn live_events(&self, url: &str) -> impl Stream<Item = LiveMessage> + Send + 'static {

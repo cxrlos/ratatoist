@@ -15,6 +15,8 @@ pub enum PromptField {
     Deadline,
     /// A new reminder, read here: see [`super::reminders`].
     Reminder,
+    /// A filter query, run by Todoist as a task list; it writes to no task.
+    FilterQuery,
 }
 
 impl PromptField {
@@ -25,6 +27,7 @@ impl PromptField {
             PromptField::DueDate => "Due date of",
             PromptField::Deadline => "Deadline of",
             PromptField::Reminder => "Reminder on",
+            PromptField::FilterQuery => "Filter query",
         }
     }
 
@@ -35,6 +38,7 @@ impl PromptField {
             PromptField::DueDate => "today, tomorrow, fri, Dec 3, every week or no date",
             PromptField::Deadline => "2026-12-24, fri, +3d, +2w or clear",
             PromptField::Reminder => "30m, 1h or 0 before due, or fri 9:00",
+            PromptField::FilterQuery => "today | overdue, @phone & p1, #Home",
         }
     }
 
@@ -44,6 +48,7 @@ impl PromptField {
             PromptField::Content => "type the content",
             PromptField::DueDate | PromptField::Deadline => "type a date",
             PromptField::Reminder => "type when",
+            PromptField::FilterQuery => "type a query",
         }
     }
 
@@ -51,6 +56,7 @@ impl PromptField {
     pub fn verb(self) -> &'static str {
         match self {
             PromptField::Reminder => "add",
+            PromptField::FilterQuery => "run",
             PromptField::Content | PromptField::DueDate | PromptField::Deadline => "set",
         }
     }
@@ -64,6 +70,7 @@ impl PromptField {
             PromptField::Content => Some("A task needs content"),
             PromptField::DueDate => Some("Type a date, or no date to clear it"),
             PromptField::Reminder => Some("Type when, as 30m or fri 9:00"),
+            PromptField::FilterQuery => Some("Type a filter query"),
             PromptField::Deadline => None,
         }
     }
@@ -99,7 +106,10 @@ pub(crate) fn open_prompt_on(state: &mut State, field: PromptField, task_id: &st
     };
     let text = match field {
         PromptField::Content => task.content.clone(),
-        PromptField::DueDate | PromptField::Deadline | PromptField::Reminder => String::new(),
+        PromptField::DueDate
+        | PromptField::Deadline
+        | PromptField::Reminder
+        | PromptField::FilterQuery => String::new(),
     };
     let prompt = Prompt {
         field,

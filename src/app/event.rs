@@ -4,9 +4,9 @@ use super::compose::Writing;
 use semver::Version;
 
 use crate::config_write::ThemeNotSaved;
-use crate::todoist::model::{Comment, Task, UserInfo};
+use crate::todoist::model::{Comment, CompletedStats, Task, UserInfo};
 use crate::todoist::sync::SyncResponse;
-use crate::todoist::{ClientError, CompletedQuery, LiveMessage};
+use crate::todoist::{ActivityPage, ActivityQuery, ClientError, CompletedQuery, LiveMessage};
 
 /// Everything that can change what ratatoist shows.
 #[derive(Debug)]
@@ -48,6 +48,19 @@ pub enum Event {
     CompletedTasks {
         query: CompletedQuery,
         result: Result<Vec<Task>, ClientError>,
+    },
+    /// The answer to [`super::Effect::FetchFilter`].
+    FilterResults {
+        seq: u64,
+        part: usize,
+        result: Result<Vec<Task>, ClientError>,
+    },
+    /// The answer to [`super::Effect::FetchStats`].
+    Stats(Result<Box<CompletedStats>, ClientError>),
+    /// The answer to [`super::Effect::FetchActivity`] for `query`.
+    Activity {
+        query: ActivityQuery,
+        result: Result<ActivityPage, ClientError>,
     },
     /// The answer to [`super::Effect::FetchUser`].
     UserFetched(Result<UserInfo, ClientError>),

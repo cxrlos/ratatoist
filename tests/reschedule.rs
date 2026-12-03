@@ -428,6 +428,45 @@ fn a_hundred_and_fifty_overdue_tasks_go_in_two_flushes() {
 }
 
 #[test]
+fn one_u_undoes_a_postpone_of_a_hundred_and_fifty_tasks_in_two_flushes() {
+    let mut sync = json!({
+        "full_sync": true,
+        "sync_token": "many",
+        "user": { "id": "u-mara", "full_name": "Mara Quill" },
+        "projects": [{ "id": "p-home", "name": "Home", "child_order": 1 }],
+        "items": [],
+    });
+    let items = sync["items"].as_array_mut().unwrap();
+    for n in 0..150 {
+        items.push(item(
+            &format!("t-{n}"),
+            &format!("Chore {n}"),
+            json!({ "date": "2026-11-20" }),
+        ));
+    }
+    let mut app = app_with(sync);
+    let postponed = flushes(&keys(&mut app, "to"));
+    for flush in &postponed {
+        let statuses: serde_json::Map<String, Value> = flush
+            .iter()
+            .map(|command| (command.uuid.clone(), json!("ok")))
+            .collect();
+        app.handle(answer(Value::Object(statuses), json!([])))
+            .unwrap();
+    }
+
+    let undone = flushes(&keys(&mut app, "u"));
+
+    let sizes: Vec<usize> = undone.iter().map(Vec::len).collect();
+    assert_eq!(sizes, [100, 50]);
+    assert!(undone.iter().flatten().all(|command| {
+        command.r#type == "item_update" && command.args["due"]["date"] == "2026-11-20"
+    }));
+    assert!(!ratatoist::app::can_undo(app.state()));
+    assert_eq!(task(&app, "t-149").due.as_ref().unwrap().date, "2026-11-20");
+}
+
+#[test]
 fn a_rejected_command_rolls_back_only_its_task() {
     let mut app = app();
     let flush = flushes(&keys(&mut app, "to")).remove(0);

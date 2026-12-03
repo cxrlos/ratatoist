@@ -11,9 +11,12 @@ use jiff::Zoned;
 use jiff::civil::date;
 use jiff::tz::TimeZone;
 use ratatoist::app::{App, Effect, Event, State};
-use ratatoist::todoist::model::{Comment, Task, UserInfo};
+use ratatoist::todoist::model::{Comment, CompletedStats, Task, UserInfo};
 use ratatoist::todoist::sync::{SyncRequest, SyncResponse};
-use ratatoist::todoist::{ClientError, CompletedQuery, FakeClient, LiveMessage, TodoistClient};
+use ratatoist::todoist::{
+    ActivityPage, ActivityQuery, ClientError, CompletedQuery, FakeClient, LiveMessage,
+    TodoistClient,
+};
 use ratatui::backend::TestBackend;
 use serde_json::Value;
 
@@ -100,6 +103,18 @@ impl TodoistClient for Recording {
 
     async fn quick_add(&self, text: &str) -> Result<Task, ClientError> {
         self.inner.quick_add(text).await
+    }
+
+    async fn filter_tasks(&self, query: &str) -> Result<Vec<Task>, ClientError> {
+        self.inner.filter_tasks(query).await
+    }
+
+    async fn completed_stats(&self) -> Result<CompletedStats, ClientError> {
+        self.inner.completed_stats().await
+    }
+
+    async fn activities(&self, query: ActivityQuery) -> Result<ActivityPage, ClientError> {
+        self.inner.activities(query).await
     }
 
     fn live_events(&self, url: &str) -> impl Stream<Item = LiveMessage> + Send + 'static {

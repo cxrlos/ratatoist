@@ -18,8 +18,8 @@ use super::sync::{OptimisticOp, new_uuid, startup_sync_request};
 use super::text_field::TextField;
 use super::{Action, Editable, Effect, Event, State};
 use super::{
-    deadline, move_task, quick_add, reminders, reschedule, search, settings, task_labels, undo,
-    upcoming,
+    activity, analytics, deadline, filters, move_task, quick_add, reminders, reschedule, search,
+    selection, settings, task_labels, triage, undo, upcoming,
 };
 use crate::config_write::ThemeNotSaved;
 use crate::keys::{self, Key, Resolution};
@@ -151,6 +151,18 @@ pub fn update(state: &mut State, event: Event) -> Update {
             state.completed_loaded(query, result);
             Update::redraw(effects)
         }
+        Event::FilterResults { seq, part, result } => Update {
+            redraw: filters::results_loaded(state, seq, part, result),
+            effects,
+        },
+        Event::Stats(result) => Update {
+            redraw: analytics::stats_loaded(state, result),
+            effects,
+        },
+        Event::Activity { query, result } => Update {
+            redraw: activity::loaded(state, query, result),
+            effects,
+        },
         Event::Live(message) => Update {
             redraw: live::message(state, message, &mut effects),
             effects,
@@ -496,6 +508,16 @@ impl State {
             | Action::MoveToTop
             | Action::MoveToBottom
             | Action::HalfPageDown
+            | Action::HalfPageUp
+                if self.screen == Screen::Analytics =>
+            {
+                analytics::scroll(self, action)
+            }
+            Action::MoveDown
+            | Action::MoveUp
+            | Action::MoveToTop
+            | Action::MoveToBottom
+            | Action::HalfPageDown
             | Action::HalfPageUp => self.move_cursor(action, effects),
             Action::LineDown | Action::LineUp => {
                 self.active_pane == Pane::Detail && self.scroll_detail(action)
@@ -552,6 +574,15 @@ impl State {
             Action::ShowSettings => settings::open(self),
             Action::EditConfig => settings::edit_config(self, effects),
             Action::AcceptCompletion => quick_add::accept_completion(self),
+            Action::QueryFilter => filters::query(self, effects),
+            Action::StartSelection => selection::start(self),
+            Action::ToggleMark => selection::toggle_mark(self),
+            Action::ClearSelection => selection::clear(self),
+            Action::StartTriage => triage::start(self),
+            Action::NextTask => triage::step(self, true),
+            Action::PreviousTask => triage::step(self, false),
+            Action::ShowActivity => activity::show(self, effects),
+            Action::LoadOlderActivity => activity::load_older(self, effects),
         }
     }
 
@@ -563,7 +594,7 @@ impl State {
         self.screen = screen;
         self.active_pane = match screen {
             Screen::Projects | Screen::Labels => Pane::Browse,
-            Screen::Inbox | Screen::Today | Screen::Upcoming => Pane::Tasks,
+            Screen::Inbox | Screen::Today | Screen::Upcoming | Screen::Analytics => Pane::Tasks,
         };
         self.list_filter = ListFilter::default();
         self.upcoming_week = 0;
@@ -592,6 +623,9 @@ impl State {
                 return true;
             }
             None => {}
+        }
+        if self.triage.is_some() {
+            return triage::leave(self);
         }
         match self.active_pane {
             Pane::Detail => {
@@ -627,6 +661,7 @@ impl State {
                 return palette::step(self, action);
             }
             Some(Modal::Search(_)) => return search::step(self, step),
+            Some(Modal::Activity(_)) => return activity::scroll(self, step),
             _ => {}
         }
         if let Some(&Modal::Messages { scroll: before }) = self.top_modal() {
@@ -1040,6 +1075,7 @@ impl State {
                     return;
                 }
             },
+            PromptField::FilterQuery => filters::submit(self, &text, effects),
             PromptField::Reminder => {
                 let task_id = prompt.task_id.clone();
                 if let Err(reason) = reminders::add(self, &task_id, &text, effects) {
@@ -1134,7 +1170,7 @@ impl State {
                 }
                 serde_json::json!({ "id": task_id, "deadline": sent })
             }
-            PromptField::Reminder => return,
+            PromptField::Reminder | PromptField::FilterQuery => return,
         };
 
         let command = SyncCommand {

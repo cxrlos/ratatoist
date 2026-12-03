@@ -34,18 +34,28 @@ pub enum Context {
     Projects,
     /// The Upcoming list, ahead of [`Context::List`] there.
     Upcoming,
+    /// A task list with marked tasks, ahead of [`Context::Upcoming`] and
+    /// [`Context::List`] there.
+    Selection,
+    /// Triage, which takes the screen while it lasts.
+    Triage,
+    /// The Analytics screen.
+    Analytics,
     /// An overlay such as the cheatsheet, which takes every key.
     Overlay,
 }
 
 impl Context {
-    pub const ALL: [Context; 7] = [
+    pub const ALL: [Context; 10] = [
         Context::Global,
         Context::List,
         Context::Detail,
         Context::Browse,
         Context::Projects,
         Context::Upcoming,
+        Context::Selection,
+        Context::Triage,
+        Context::Analytics,
         Context::Overlay,
     ];
 
@@ -58,6 +68,9 @@ impl Context {
             Context::Browse => "browse",
             Context::Projects => "projects",
             Context::Upcoming => "upcoming",
+            Context::Selection => "selection",
+            Context::Triage => "triage",
+            Context::Analytics => "analytics",
             Context::Overlay => "overlay",
         }
     }
@@ -76,6 +89,9 @@ impl Context {
             Context::Browse => "Projects and Labels",
             Context::Projects => "Projects",
             Context::Upcoming => "Upcoming",
+            Context::Selection => "Selected tasks",
+            Context::Triage => "Triage",
+            Context::Analytics => "Analytics",
             Context::Overlay => "Overlays",
         }
     }
@@ -97,12 +113,19 @@ pub fn active_overlay(state: &State) -> Option<OverlayKind> {
 
 /// The contexts of the screen and its focused pane under any overlay.
 /// While the first sync runs, or when the tasks cannot load, only the keys
-/// that apply everywhere.
+/// that apply everywhere. Triage takes the screen while it lasts; marked
+/// tasks put [`Context::Selection`] first on a task list.
 pub fn screen_contexts(state: &State) -> Vec<Context> {
     if state.loading || state.load_error.is_some() {
         return vec![Context::Global];
     }
-    match (state.screen, state.active_pane) {
+    if state.triage.is_some() {
+        return vec![Context::Triage, Context::Global];
+    }
+    if state.screen == Screen::Analytics {
+        return vec![Context::Analytics, Context::Global];
+    }
+    let mut contexts = match (state.screen, state.active_pane) {
         (_, Pane::Detail) => vec![Context::Detail, Context::Global],
         (Screen::Projects, Pane::Browse) => {
             vec![Context::Projects, Context::Browse, Context::Global]
@@ -112,5 +135,9 @@ pub fn screen_contexts(state: &State) -> Vec<Context> {
             vec![Context::Upcoming, Context::List, Context::Global]
         }
         (_, Pane::Tasks) => vec![Context::List, Context::Global],
+    };
+    if state.active_pane == Pane::Tasks && !state.selection.is_empty() {
+        contexts.insert(0, Context::Selection);
     }
+    contexts
 }

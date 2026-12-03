@@ -16,11 +16,13 @@ While the quick-add line or a prompt is open, a character typed without Ctrl or 
 | `show-today` | `2` | `2` | Show Today |
 | `show-upcoming` | `3` | `3` | Show Upcoming |
 | `show-projects` | `4` | `4` | Show Projects |
-| `show-labels` | `5` | `5` | Show Labels |
+| `show-labels` | `5` | `5` | Show Filters & labels |
+| `show-analytics` | `6` | `6` | Show Analytics |
 | `resync` | `R` | `R` | Sync everything again |
 | `show-cheatsheet` | `?` | `?` | Show every key for this context |
 | `show-palette` | `:`, `<C-k>` | `<C-k>` | Find an action, task or project |
 | `search` | `/` | `/` | Search the loaded tasks |
+| `query-filter` | `F` | `F` | Run a filter query and list its tasks |
 | `undo` | `u` | `u` | Undo the last change |
 | `show-messages` | `!` | `!` | Show the messages log |
 | `quit` | `q`, `<C-c>` | `q`, `<C-c>` | Quit ratatoist |
@@ -64,6 +66,8 @@ While the quick-add line or a prompt is open, a character typed without Ctrl or 
 | `close-all-folds` | `zM` | `zM` | Fold every row |
 | `filter` | `f` | `f` | Pick what the list shows |
 | `sort` | `vs` | `vs` | Pick how the list is sorted |
+| `start-selection` | `V` | `V` | Mark the focused task and start selecting |
+| `start-triage` | `T` | `T` | Step through this list one task at a time |
 | `load-older-completed` |  |  | Load older completed tasks |
 
 ## Task detail (`[keys.detail]`)
@@ -97,6 +101,7 @@ While the quick-add line or a prompt is open, a character typed without Ctrl or 
 | `due-next-week` | `tw` | `tw` | Move the due date to next Monday |
 | `due-none` | `tn` | `tn` | Remove the due date |
 | `postpone-overdue` | `to` | `to` | Move every overdue task to today |
+| `load-older-activity` |  |  | Load older activity |
 
 ## Projects and Labels (`[keys.browse]`)
 
@@ -117,6 +122,7 @@ While the quick-add line or a prompt is open, a character typed without Ctrl or 
 | Action | Keys (vim) | Keys (standard) | Description |
 | --- | --- | --- | --- |
 | `toggle-favourite` | `s` | `s` | Mark or unmark the project as a favourite |
+| `show-activity` | `A` | `A` | Show the focused project's activity |
 
 ## Upcoming (`[keys.upcoming]`)
 
@@ -124,6 +130,32 @@ While the quick-add line or a prompt is open, a character typed without Ctrl or 
 | --- | --- | --- | --- |
 | `next-week` | `]` | `]` | Show the next week |
 | `previous-week` | `[` | `[` | Show the previous week |
+
+## Selected tasks (`[keys.selection]`)
+
+| Action | Keys (vim) | Keys (standard) | Description |
+| --- | --- | --- | --- |
+| `toggle-mark` | `V`, `<Space>` | `V`, `<Space>` | Mark or unmark the focused task |
+| `clear-selection` | `<Esc>` | `<Esc>` | Unmark every task |
+
+## Triage (`[keys.triage]`)
+
+| Action | Keys (vim) | Keys (standard) | Description |
+| --- | --- | --- | --- |
+| `close` | `<Esc>` | `<Esc>` | Close the top overlay or step back |
+| `next-task` | `j` | `<Down>` | Step to the next task |
+| `previous-task` | `k` | `<Up>` | Step back to the previous task |
+
+## Analytics (`[keys.analytics]`)
+
+| Action | Keys (vim) | Keys (standard) | Description |
+| --- | --- | --- | --- |
+| `move-down` | `j`, `<Down>` | `<Down>` | Move down |
+| `move-up` | `k`, `<Up>` | `<Up>` | Move up |
+| `move-to-top` | `gg` | `<Home>` | Move to the top |
+| `move-to-bottom` | `G` | `<End>` | Move to the bottom |
+| `half-page-down` | `<C-d>` | `<PageDown>` | Move down half a page |
+| `half-page-up` | `<C-u>` | `<PageUp>` | Move up half a page |
 
 ## Overlays (`[keys.overlay]`)
 
@@ -144,6 +176,7 @@ While the quick-add line or a prompt is open, a character typed without Ctrl or 
 | `confirm` | `y` | `y` | Confirm the question asked |
 | `decline` | `n` | `n` | Cancel the question asked |
 | `close` | `<Esc>` | `<Esc>` | Close the top overlay or step back |
+| `load-older-activity` |  |  | Load older activity |
 | `edit-config` | `e` | `e` | Open config.toml in $EDITOR |
 | `toggle-entry` | `<Tab>` | `<Tab>` | Mark or unmark the highlighted entry |
 | `toggle-search-completed` | `<C-t>` | `<C-t>` | Search the loaded completed tasks too, or stop |

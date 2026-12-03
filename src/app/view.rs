@@ -417,7 +417,7 @@ impl State {
         match self.screen {
             Screen::Inbox => self.store.projects.iter().find(|p| p.is_inbox()),
             Screen::Projects => self.store.projects.get(self.selected_project),
-            Screen::Today | Screen::Upcoming | Screen::Labels => None,
+            Screen::Today | Screen::Upcoming | Screen::Labels | Screen::Analytics => None,
         }
     }
 
@@ -595,6 +595,7 @@ impl State {
             Screen::Upcoming => self.upcoming_rows(tree, filter),
             Screen::Labels => self.label_list_rows(tree, filter),
             Screen::Inbox | Screen::Projects => self.project_rows(tree, filter),
+            Screen::Analytics => Vec::new(),
         }
     }
 

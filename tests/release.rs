@@ -81,8 +81,10 @@ fn app_at(columns: u16, rows: u16, state: State) -> App<TestBackend> {
     app
 }
 
+/// The app 140 columns wide: the six full tab titles, the sync indicator
+/// and the notice fit side by side.
 fn app(state: State) -> App<TestBackend> {
-    app_at(120, 36, state)
+    app_at(140, 36, state)
 }
 
 fn key(c: char) -> Event {
@@ -567,7 +569,7 @@ async fn run_checking(base: &str, record: &Record) -> (App<TestBackend>, Scratch
     };
     let mut state = State::new(now());
     state.release = ReleaseState::new(true, Channel::CargoBin, cache.load());
-    let mut app = App::new(TestBackend::new(120, 36), state).unwrap();
+    let mut app = App::new(TestBackend::new(140, 36), state).unwrap();
     runtime::run_checking(
         &mut app,
         &FakeClient::new(),

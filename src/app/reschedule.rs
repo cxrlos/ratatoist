@@ -13,9 +13,6 @@ use crate::todoist::model::{Due, Task};
 use crate::todoist::sync::SyncCommand;
 use crate::ui::dates::DueBucket;
 
-/// The most commands one flush carries, as the Sync API allows.
-const MAX_COMMANDS_PER_FLUSH: usize = 100;
-
 /// Whether the focused task can be rescheduled now: it is open, and not
 /// still waiting for its id from a quick add.
 pub fn can_reschedule(state: &State) -> bool {
@@ -49,8 +46,9 @@ pub fn can_postpone_overdue(state: &State) -> bool {
 
 /// Moves every overdue open task to today, subtasks included and tasks
 /// assigned to others left out, in flushes of at most
-/// [`MAX_COMMANDS_PER_FLUSH`] commands; whether the screen changed. The
-/// notice says how many moved.
+/// [`MAX_COMMANDS_PER_FLUSH`](super::sync::MAX_COMMANDS_PER_FLUSH) commands,
+/// one `u` undoing them all; whether the screen changed. The notice says
+/// how many moved.
 pub(crate) fn postpone_overdue(state: &mut State, effects: &mut Vec<Effect>) -> bool {
     let overdue: Vec<Task> = state
         .store
@@ -65,19 +63,14 @@ pub(crate) fn postpone_overdue(state: &mut State, effects: &mut Vec<Effect>) -> 
     let focused = state.selected_task().map(|task| task.id.clone());
     let moved = overdue.len();
     let today = state.today;
-    let mut writes = overdue
+    let writes = overdue
         .into_iter()
         .map(|task| {
             let (command, op) = move_due(state, task, Some(today));
             (command, Some(op))
         })
-        .collect::<Vec<_>>()
-        .into_iter()
-        .peekable();
-    while writes.peek().is_some() {
-        let flush = writes.by_ref().take(MAX_COMMANDS_PER_FLUSH).collect();
-        state.send_commands(flush, effects);
-    }
+        .collect();
+    state.send_batch(writes, effects);
     state.notice = Some(match moved {
         1 => "Moved 1 overdue task to today".to_owned(),
         n => format!("Moved {n} overdue tasks to today"),

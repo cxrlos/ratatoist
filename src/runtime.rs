@@ -630,6 +630,23 @@ impl<C: TodoistClient> Outside<'_, C> {
                     Event::CompletedTasks { query, result }
                 });
             }
+            Effect::FetchFilter { seq, part, query } => {
+                self.spawn(|client| async move {
+                    let result = client.filter_tasks(&query).await;
+                    Event::FilterResults { seq, part, result }
+                });
+            }
+            Effect::FetchStats => {
+                self.spawn(|client| async move {
+                    Event::Stats(client.completed_stats().await.map(Box::new))
+                });
+            }
+            Effect::FetchActivity(query) => {
+                self.spawn(|client| async move {
+                    let result = client.activities(query.clone()).await;
+                    Event::Activity { query, result }
+                });
+            }
             Effect::FetchUser => {
                 self.spawn(|client| async move { Event::UserFetched(client.user().await) });
             }

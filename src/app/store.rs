@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 
 use super::state::UserRecord;
 use crate::todoist::model::{
-    Comment, Folder, Label, PlanLimits, Project, Reminder, Section, Task, UserPlanLimits, Workspace,
+    Comment, Filter, Folder, Label, PlanLimits, Project, Reminder, Section, Task, UserPlanLimits,
+    Workspace,
 };
 use crate::todoist::sync::SyncResponse;
 
@@ -35,7 +36,9 @@ macro_rules! keyed_by_id {
     };
 }
 
-keyed_by_id!(Task, Project, Section, Label, Workspace, Folder, Reminder);
+keyed_by_id!(
+    Task, Project, Section, Label, Workspace, Folder, Reminder, Filter
+);
 
 /// Entities in the order they arrived, found by id in constant time. Reads
 /// see a slice; every write goes through a method, which takes a new stamp.
@@ -235,6 +238,8 @@ pub struct Store {
     pub projects: Table<Project>,
     pub sections: Table<Section>,
     pub labels: Table<Label>,
+    /// The saved filters.
+    pub filters: Table<Filter>,
     pub workspaces: Table<Workspace>,
     pub folders: Table<Folder>,
     /// Every reminder on every task; [`Store::reminders_of`] finds a task's.
@@ -310,6 +315,10 @@ impl Store {
                     .filter(|l| !l.is_deleted.unwrap_or(false)),
             );
         }
+        if let Some(filters) = resp.filters {
+            self.filters
+                .replace_all(filters.into_iter().filter(|f| !f.is_deleted));
+        }
         if let Some(sections) = resp.sections {
             self.sections.replace_all(
                 sections
@@ -364,6 +373,10 @@ impl Store {
         for label in resp.labels.into_iter().flatten() {
             let deleted = label.is_deleted.unwrap_or(false);
             upsert_or_remove(&mut self.labels, label, deleted);
+        }
+        for filter in resp.filters.into_iter().flatten() {
+            let deleted = filter.is_deleted;
+            upsert_or_remove(&mut self.filters, filter, deleted);
         }
         for section in resp.sections.into_iter().flatten() {
             let deleted = section.is_deleted.unwrap_or(false);
@@ -667,6 +680,71 @@ mod tests {
 
         store.merge(reminders(true, vec![reminder("r5", "a", false)]), |_| false);
         assert_eq!(ids(&store.reminders), ["r5"]);
+    }
+
+    fn filter(id: &str, query: &str, deleted: bool) -> Filter {
+        Filter {
+            id: id.to_owned(),
+            query: query.to_owned(),
+            is_deleted: deleted,
+            ..Filter::default()
+        }
+    }
+
+    fn filters(full: bool, filters: Vec<Filter>) -> SyncResponse {
+        SyncResponse {
+            filters: Some(filters),
+            ..SyncResponse::empty(full)
+        }
+    }
+
+    #[test]
+    fn filters_are_replaced_upserted_and_deleted_by_id() {
+        let mut store = Store::default();
+        store.merge(
+            filters(
+                true,
+                vec![
+                    filter("f1", "today", false),
+                    filter("f2", "p1", false),
+                    filter("f3", "overdue", true),
+                ],
+            ),
+            |_| false,
+        );
+        assert_eq!(ids(&store.filters), ["f1", "f2"]);
+
+        store.merge(
+            filters(
+                false,
+                vec![
+                    filter("f1", "today | overdue", false),
+                    filter("f2", "", true),
+                ],
+            ),
+            |_| false,
+        );
+        assert_eq!(ids(&store.filters), ["f1"]);
+        assert_eq!(
+            store.filters.by_id("f1").map(|f| f.query.as_str()),
+            Some("today | overdue")
+        );
+
+        store.merge(sync(false, Vec::new(), Vec::new()), |_| false);
+        assert_eq!(ids(&store.filters), ["f1"]);
+        store.merge(filters(true, vec![filter("f4", "@phone", false)]), |_| {
+            false
+        });
+        assert_eq!(ids(&store.filters), ["f4"]);
+    }
+
+    #[test]
+    fn a_plan_that_does_not_mention_the_activity_log_allows_it() {
+        let limits: PlanLimits = serde_json::from_str(r#"{"reminders": true}"#).unwrap();
+
+        assert!(limits.activity_log);
+        assert_eq!(limits.activity_log_limit, None);
+        assert_eq!(limits, PlanLimits::default());
     }
 
     #[test]

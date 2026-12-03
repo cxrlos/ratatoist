@@ -88,11 +88,12 @@ impl OptimisticOp {
 }
 
 /// What a full sync reads: at startup and on a forced re-sync.
-const FULL_SYNC_RESOURCES: [&str; 11] = [
+const FULL_SYNC_RESOURCES: [&str; 12] = [
     "items",
     "projects",
     "sections",
     "labels",
+    "filters",
     "notes",
     "collaborators",
     "workspaces",
@@ -103,14 +104,18 @@ const FULL_SYNC_RESOURCES: [&str; 11] = [
 ];
 
 /// What an incremental sync reads.
-const INCREMENTAL_SYNC_RESOURCES: [&str; 6] = [
+const INCREMENTAL_SYNC_RESOURCES: [&str; 7] = [
     "items",
     "projects",
     "sections",
     "labels",
+    "filters",
     "notes",
     "reminders",
 ];
+
+/// The most commands one flush carries, as the Sync API allows.
+pub(crate) const MAX_COMMANDS_PER_FLUSH: usize = 100;
 
 /// How long after a merge the cache is written, so a burst of merges
 /// writes it once.
@@ -191,6 +196,40 @@ impl State {
         writes: Vec<(SyncCommand, Option<OptimisticOp>)>,
         effects: &mut Vec<Effect>,
     ) {
+        self.record_undo(&writes);
+        self.send_unrecorded(writes, effects);
+    }
+
+    /// Sends `writes` in order, in flushes of at most
+    /// [`MAX_COMMANDS_PER_FLUSH`] commands, each flush as
+    /// [`State::send_unrecorded`] sends it: for writes to many tasks, one
+    /// command per task. The undoable writes among all of them join the
+    /// undo stack as one entry, so one `u` reverses the whole batch.
+    pub(crate) fn send_batch(
+        &mut self,
+        writes: Vec<(SyncCommand, Option<OptimisticOp>)>,
+        effects: &mut Vec<Effect>,
+    ) {
+        self.record_undo(&writes);
+        self.send_in_flushes(writes, effects);
+    }
+
+    /// [`State::send_unrecorded`] in flushes of at most
+    /// [`MAX_COMMANDS_PER_FLUSH`] commands, in order.
+    pub(crate) fn send_in_flushes(
+        &mut self,
+        writes: Vec<(SyncCommand, Option<OptimisticOp>)>,
+        effects: &mut Vec<Effect>,
+    ) {
+        let mut writes = writes.into_iter().peekable();
+        while writes.peek().is_some() {
+            let flush = writes.by_ref().take(MAX_COMMANDS_PER_FLUSH).collect();
+            self.send_unrecorded(flush, effects);
+        }
+    }
+
+    /// Pushes the undo entry of the undoable writes among `writes`, if any.
+    fn record_undo(&mut self, writes: &[(SyncCommand, Option<OptimisticOp>)]) {
         let actions: Vec<String> = writes
             .iter()
             .map(|(command, op)| self.describe(command, op.as_ref()))
@@ -203,7 +242,6 @@ impl State {
         if let Some(entry) = UndoEntry::of(self, &named) {
             self.undo_stack.push(entry);
         }
-        self.send_unrecorded(writes, effects);
     }
 
     /// [`State::send_commands`] for writes that never join the undo stack:

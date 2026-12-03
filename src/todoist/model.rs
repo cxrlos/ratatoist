@@ -213,6 +213,12 @@ pub struct PlanLimits {
     /// one with no offset.
     #[serde(default)]
     pub reminders_at_due: bool,
+    /// The activity log. Missing reads as allowed, as `reminders` does.
+    #[serde(default = "allowed")]
+    pub activity_log: bool,
+    /// How many days of activity the plan keeps, when it limits them.
+    #[serde(default)]
+    pub activity_log_limit: Option<i64>,
 }
 
 impl Default for PlanLimits {
@@ -220,6 +226,8 @@ impl Default for PlanLimits {
         Self {
             reminders: true,
             reminders_at_due: false,
+            activity_log: true,
+            activity_log_limit: None,
         }
     }
 }
@@ -327,6 +335,146 @@ pub struct Folder {
     pub child_order: i32,
     #[serde(default)]
     pub is_deleted: bool,
+}
+
+/// A saved filter: a query Todoist evaluates into a task list.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct Filter {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub query: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub color: String,
+    #[serde(default)]
+    pub item_order: i32,
+    #[serde(default)]
+    pub is_deleted: bool,
+    #[serde(default)]
+    pub is_favorite: bool,
+    /// Read-only, over the plan's limit.
+    #[serde(default)]
+    pub is_frozen: bool,
+}
+
+/// `GET /tasks/completed/stats`: karma, goals, streaks and the recent
+/// completion counts.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct CompletedStats {
+    /// The last seven days, one entry each.
+    #[serde(default)]
+    pub days_items: Vec<DayItems>,
+    /// The last four weeks, one entry each.
+    #[serde(default)]
+    pub week_items: Vec<WeekItems>,
+    #[serde(default)]
+    pub completed_count: u64,
+    #[serde(default)]
+    pub karma: f64,
+    #[serde(default)]
+    pub karma_trend: String,
+    #[serde(default)]
+    pub karma_last_update: f64,
+    #[serde(default)]
+    pub karma_graph_data: Vec<KarmaPoint>,
+    #[serde(default)]
+    pub goals: Goals,
+}
+
+/// The tasks completed on one day.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct DayItems {
+    #[serde(default)]
+    pub date: String,
+    #[serde(default)]
+    pub total_completed: u32,
+}
+
+/// The tasks completed in one week, `from` to `to`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct WeekItems {
+    #[serde(default)]
+    pub from: String,
+    #[serde(default)]
+    pub to: String,
+    #[serde(default)]
+    pub total_completed: u32,
+}
+
+/// One point of the karma graph.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct KarmaPoint {
+    #[serde(default)]
+    pub date: String,
+    #[serde(default)]
+    pub karma_avg: i64,
+}
+
+/// The user's goals and streaks.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct Goals {
+    #[serde(default)]
+    pub daily_goal: u32,
+    #[serde(default)]
+    pub weekly_goal: u32,
+    /// Days that do not count, 1 for Monday to 7 for Sunday.
+    #[serde(default)]
+    pub ignore_days: Vec<u8>,
+    #[serde(default)]
+    pub vacation_mode: i64,
+    #[serde(default)]
+    pub karma_disabled: i64,
+    #[serde(default)]
+    pub current_daily_streak: Streak,
+    #[serde(default)]
+    pub current_weekly_streak: Streak,
+    #[serde(default)]
+    pub last_daily_streak: Streak,
+    #[serde(default)]
+    pub last_weekly_streak: Streak,
+    #[serde(default)]
+    pub max_daily_streak: Streak,
+    #[serde(default)]
+    pub max_weekly_streak: Streak,
+}
+
+/// A run of days or weeks that met the goal, with its dates when it has
+/// any.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct Streak {
+    #[serde(default)]
+    pub count: u32,
+    #[serde(default)]
+    pub start: Option<String>,
+    #[serde(default)]
+    pub end: Option<String>,
+}
+
+/// One event of the activity log: something done to a task, project or
+/// comment, by `initiator_id` (`None` for the user's own unshared objects).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct Activity {
+    #[serde(default)]
+    pub id: Option<i64>,
+    #[serde(default)]
+    pub object_type: String,
+    #[serde(default)]
+    pub object_id: String,
+    #[serde(default)]
+    pub event_type: String,
+    #[serde(default)]
+    pub event_date: String,
+    #[serde(default)]
+    pub parent_project_id: Option<String>,
+    #[serde(default)]
+    pub parent_item_id: Option<String>,
+    #[serde(default)]
+    pub initiator_id: Option<String>,
+    #[serde(default)]
+    pub extra_data: Option<serde_json::Value>,
 }
 
 // Priority metadata shared across all display sites.

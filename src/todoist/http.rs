@@ -9,9 +9,14 @@ use reqwest::{RequestBuilder, StatusCode};
 use serde::de::DeserializeOwned;
 use tracing::{debug, info, warn};
 
-use super::model::{Comment, CompletedTasksResponse, Paginated, Task, UserInfo};
+use super::model::{
+    Activity, Comment, CompletedStats, CompletedTasksResponse, Paginated, Task, UserInfo,
+};
 use super::sync::{SyncRequest, SyncResponse};
-use super::{ClientError, CompletedQuery, LiveMessage, TodoistClient, live};
+use super::{
+    ActivityObject, ActivityPage, ActivityQuery, ClientError, CompletedQuery, LiveMessage,
+    TodoistClient, live,
+};
 use crate::auth::ApiToken;
 
 /// Todoist's v1 API.
@@ -150,6 +155,53 @@ impl HttpClient {
             "fetched completed tasks"
         );
         Ok(tasks)
+    }
+
+    async fn fetch_filter_tasks(&self, query: &str) -> Result<Vec<Task>, ClientError> {
+        let start = Instant::now();
+        let url = format!("{}/tasks/filter", self.base_url);
+        let params = [("query", query), ("limit", "200")];
+        let tasks = self
+            .all_pages(&url, &params, |page: Paginated<Task>| {
+                (page.results, page.next_cursor)
+            })
+            .await?;
+        info!(
+            count = tasks.len(),
+            elapsed_ms = start.elapsed().as_millis() as u64,
+            "fetched filter tasks"
+        );
+        Ok(tasks)
+    }
+
+    async fn fetch_activities(&self, query: &ActivityQuery) -> Result<ActivityPage, ClientError> {
+        let start = Instant::now();
+        let url = format!("{}/activities", self.base_url);
+        let mut params = vec![("limit", "50")];
+        match &query.object {
+            ActivityObject::Task(id) => params.extend([
+                ("object_type", "item"),
+                ("object_id", id.as_str()),
+                ("include_child_objects", "true"),
+            ]),
+            ActivityObject::Project(id) => params.extend([
+                ("parent_project_id", id.as_str()),
+                ("include_parent_object", "true"),
+            ]),
+        }
+        if let Some(cursor) = &query.cursor {
+            params.push(("cursor", cursor));
+        }
+        let page: Paginated<Activity> = self.send(|| self.client.get(&url).query(&params)).await?;
+        info!(
+            count = page.results.len(),
+            elapsed_ms = start.elapsed().as_millis() as u64,
+            "fetched activities"
+        );
+        Ok(ActivityPage {
+            events: page.results,
+            next_cursor: page.next_cursor,
+        })
     }
 
     /// GETs `url` with `params`, then again with `cursor` for each cursor a
@@ -314,6 +366,19 @@ impl TodoistClient for HttpClient {
         let task: Task = self.send(|| self.client.post(&url).json(&body)).await?;
         info!("quick add answered");
         Ok(task)
+    }
+
+    async fn filter_tasks(&self, query: &str) -> Result<Vec<Task>, ClientError> {
+        self.fetch_filter_tasks(query).await
+    }
+
+    async fn completed_stats(&self) -> Result<CompletedStats, ClientError> {
+        let url = format!("{}/tasks/completed/stats", self.base_url);
+        self.send(|| self.client.get(&url)).await
+    }
+
+    async fn activities(&self, query: ActivityQuery) -> Result<ActivityPage, ClientError> {
+        self.fetch_activities(&query).await
     }
 
     fn live_events(&self, url: &str) -> impl Stream<Item = LiveMessage> + Send + 'static {

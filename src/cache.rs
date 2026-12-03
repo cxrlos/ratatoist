@@ -20,7 +20,7 @@ const OLD_SYNC_STATE: &str = "sync_state.json";
 
 /// Bumped whenever the shape of [`Cache`] or of the store changes, so an
 /// older file is discarded instead of half read.
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 
 /// What `cache.json` holds. Never the API token.
 #[derive(Debug, Clone, Serialize, Deserialize)]
