@@ -4,6 +4,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
 use ratatui::layout::Size;
 use tracing::info;
 
+use super::compose;
 use super::confirm;
 use super::failure::{ErrorKind, Failure};
 use super::live;
@@ -148,6 +149,10 @@ pub fn update(state: &mut State, event: Event) -> Update {
             redraw: live::message(state, message, &mut effects),
             effects,
         },
+        Event::EditorClosed { writing, result } => {
+            let redraw = compose::closed(state, writing, result, &mut effects);
+            Update { redraw, effects }
+        }
         Event::LiveSyncDue => {
             live::sync_due(state, &mut effects);
             Update {
@@ -503,8 +508,8 @@ impl State {
                 self.open_form();
                 true
             }
-            Action::Edit(field) => self.edit(field),
-            Action::Comment => open_prompt(self, PromptField::Comment),
+            Action::Edit(field) => self.edit(field, effects),
+            Action::Comment => compose::comment(self, effects),
             Action::ToggleFold => self.toggle_fold(),
             Action::OpenAllFolds => {
                 self.keep_focus(|state| {
@@ -861,8 +866,9 @@ impl State {
     }
 
     /// Opens the edit of `field` of the focused task: the priority picker,
-    /// or the prompt for the matching detail field.
-    fn edit(&mut self, field: Editable) -> bool {
+    /// the editor for the description, or the prompt for the matching
+    /// detail field.
+    fn edit(&mut self, field: Editable, effects: &mut Vec<Effect>) -> bool {
         let field = match field {
             Editable::Priority => {
                 let Some(task) = self.selected_task() else {
@@ -875,7 +881,7 @@ impl State {
             Editable::Labels => return task_labels::open(self),
             Editable::Deadline => return deadline::open(self),
             Editable::Content => PromptField::Content,
-            Editable::Description => PromptField::Description,
+            Editable::Description => return compose::describe(self, effects),
             Editable::DueDate => PromptField::DueDate,
         };
         open_prompt(self, field)
@@ -1038,7 +1044,6 @@ impl State {
         }
         let field = prompt.field;
         match field {
-            PromptField::Comment => self.submit_comment(text, effects),
             PromptField::Deadline => match deadline::parse(&text, self.today) {
                 Ok(day) => {
                     let day = day.map(|day| day.to_string()).unwrap_or_default();
@@ -1173,10 +1178,14 @@ impl State {
         self.cancel_input();
     }
 
-    fn submit_comment(&mut self, content: String, effects: &mut Vec<Effect>) {
-        let Some(task_id) = self.edit_task.take() else {
-            return;
-        };
+    /// Adds `content` as a comment on `task_id` at once, under a temp id
+    /// the answer to `note_add` replaces.
+    pub(super) fn submit_comment(
+        &mut self,
+        task_id: String,
+        content: String,
+        effects: &mut Vec<Effect>,
+    ) {
         let temp_id = new_uuid();
 
         let optimistic = Comment {
@@ -1235,12 +1244,6 @@ impl State {
                 self.pending_due.insert(task_id.clone(), value.clone());
                 serde_json::json!({ "id": task_id, "due_string": value })
             }
-            PromptField::Description => {
-                if let Some(t) = self.store.tasks.by_id_mut(&task_id) {
-                    t.description = value.clone();
-                }
-                serde_json::json!({ "id": task_id, "description": value })
-            }
             // `value` is a `YYYY-MM-DD` day, or empty to clear it.
             PromptField::Deadline => {
                 let deadline = (!value.is_empty()).then_some(Deadline {
@@ -1255,7 +1258,7 @@ impl State {
                 }
                 serde_json::json!({ "id": task_id, "deadline": sent })
             }
-            PromptField::Comment | PromptField::Reminder => return,
+            PromptField::Reminder => return,
         };
 
         let command = SyncCommand {

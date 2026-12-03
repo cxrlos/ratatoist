@@ -1,4 +1,6 @@
 use crossterm::event::KeyEvent;
+
+use super::compose::Writing;
 use semver::Version;
 
 use crate::config_write::ThemeNotSaved;
@@ -55,6 +57,12 @@ pub enum Event {
     ThemeSaved {
         slug: String,
         result: Result<(), ThemeNotSaved>,
+    },
+    /// The answer to [`super::Effect::OpenEditor`]: what the editor saved,
+    /// or why it could not run or exited non-zero.
+    EditorClosed {
+        writing: Writing,
+        result: Result<String, String>,
     },
     /// SIGINT, SIGTERM or SIGHUP: quit through the normal path.
     Shutdown,

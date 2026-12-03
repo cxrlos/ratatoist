@@ -105,10 +105,10 @@ fn picker(size: (u16, u16)) -> App<TestBackend> {
     app
 }
 
-/// The comment prompt, a text field.
+/// The due date prompt, a text field.
 fn text_field(size: (u16, u16)) -> App<TestBackend> {
     let mut app = list(size);
-    send(&mut app, [key('c')]);
+    send(&mut app, [key('d')]);
     assert!(matches!(app.state().top_modal(), Some(Modal::Prompt(_))));
     app
 }

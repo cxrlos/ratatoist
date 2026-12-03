@@ -530,14 +530,24 @@ async fn a_comment_stays_after_the_comments_reload() {
     let client = demo::client(&now());
     let (mut app, _) = started(&client).await;
 
-    drive(
+    let opened = drive(
         &mut app,
         &client,
         [key('1'), press(KeyCode::Enter), key('c')],
     )
     .await;
-    drive(&mut app, &client, "Seen, thanks".chars().map(key)).await;
-    let effects = drive(&mut app, &client, [press(KeyCode::Enter)]).await;
+    let writing = opened
+        .into_iter()
+        .find_map(|effect| match effect {
+            Effect::OpenEditor { writing, .. } => Some(writing),
+            _ => None,
+        })
+        .unwrap();
+    let closed = Event::EditorClosed {
+        writing,
+        result: Ok("Seen, thanks\n".to_owned()),
+    };
+    let effects = drive(&mut app, &client, [closed]).await;
 
     assert!(
         effects

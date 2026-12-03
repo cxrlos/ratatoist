@@ -7,7 +7,9 @@ use insta::assert_snapshot;
 use jiff::civil::date;
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Zoned};
-use ratatoist::app::{App, Effect, ErrorKind, Event, Modal, Pane, PickerKind, State, update};
+use ratatoist::app::{
+    App, Effect, ErrorKind, Event, Modal, Pane, PickerKind, State, Writing, update,
+};
 use ratatoist::runtime::{UiSettings, initial_state_from};
 use ratatoist::todoist::model::Task;
 use ratatoist::todoist::sync::{SyncCommand, SyncResponse};
@@ -698,10 +700,9 @@ fn a_comment_shows_at_once_and_goes_out_as_note_add() {
         task_id: "t-call".to_owned(),
         fetch_seq: 1,
     }));
-    send(&mut app, [key('c')]);
-    send(&mut app, "On my way".chars().map(key));
+    let writing = editor_writing(&send(&mut app, [key('c')]));
 
-    let command = single_command(&send(&mut app, [press(KeyCode::Enter)]));
+    let command = single_command(&send(&mut app, [closed(writing, "On my way\n")]));
 
     assert_eq!(command.r#type, "note_add");
     assert_eq!(command.args["item_id"], "t-call");
@@ -1339,16 +1340,49 @@ fn add_answered(add: &SyncCommand) -> Event {
 fn a_prompt_opened_while_a_new_task_s_add_is_in_flight_writes_to_its_real_id() {
     let mut app = app();
     let add = add_pay_rent(&mut app);
-    send(&mut app, [key('E')]);
-    send(&mut app, "On the 1st".chars().map(key));
+    send(&mut app, [key('e')]);
+    send(&mut app, " today".chars().map(key));
 
     send(&mut app, [add_answered(&add)]);
     let edit = single_command(&send(&mut app, [press(KeyCode::Enter)]));
 
     assert_eq!(edit.r#type, "item_update");
     assert_eq!(edit.args["id"], "t-rent");
+    assert_eq!(edit.args["content"], "Pay rent today");
+    assert_eq!(task(&app, "t-rent").content, "Pay rent today");
+}
+
+#[test]
+fn a_description_written_while_a_new_task_s_add_is_in_flight_lands_on_its_real_id() {
+    let mut app = app();
+    let add = add_pay_rent(&mut app);
+    let writing = editor_writing(&send(&mut app, [key('E')]));
+    let edit = single_command(&send(&mut app, [closed(writing, "On the 1st\n")]));
+    assert_eq!(edit.r#type, "item_update");
     assert_eq!(edit.args["description"], "On the 1st");
+
+    send(&mut app, [add_answered(&add)]);
+
     assert_eq!(task(&app, "t-rent").description, "On the 1st");
+}
+
+/// What the editor an effect in `effects` opens is writing.
+fn editor_writing(effects: &[Effect]) -> Writing {
+    effects
+        .iter()
+        .find_map(|effect| match effect {
+            Effect::OpenEditor { writing, .. } => Some(writing.clone()),
+            _ => None,
+        })
+        .unwrap()
+}
+
+/// The editor for `writing` closing after saving `saved`.
+fn closed(writing: Writing, saved: &str) -> Event {
+    Event::EditorClosed {
+        writing,
+        result: Ok(saved.to_owned()),
+    }
 }
 
 #[test]

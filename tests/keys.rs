@@ -263,12 +263,7 @@ fn the_keys_both_presets_share_run_the_same_actions() {
         ));
         send(&mut app, [esc()]);
 
-        for (edit, field) in [
-            ('e', PromptField::Content),
-            ('E', PromptField::Description),
-            ('d', PromptField::DueDate),
-            ('c', PromptField::Comment),
-        ] {
+        for (edit, field) in [('e', PromptField::Content), ('d', PromptField::DueDate)] {
             send(&mut app, [key(edit)]);
             assert!(
                 matches!(app.state().modals.as_slice(), [Modal::Prompt(prompt)] if prompt.field == field),
@@ -425,7 +420,7 @@ fn a_key_release_does_nothing() {
 #[test]
 fn a_text_field_takes_typed_keys_before_the_keymap() {
     let mut app = vim();
-    send(&mut app, [key('1'), key('c')]);
+    send(&mut app, [key('1'), key('d')]);
 
     let effects = send(&mut app, typed("q? jk 1"));
 
@@ -433,14 +428,14 @@ fn a_text_field_takes_typed_keys_before_the_keymap() {
     assert_eq!(input(&app), "q? jk 1");
     assert!(matches!(
         app.state().modals.as_slice(),
-        [Modal::Prompt(prompt)] if prompt.field == PromptField::Comment
+        [Modal::Prompt(prompt)] if prompt.field == PromptField::DueDate
     ));
 }
 
 #[test]
 fn the_cursor_moves_and_edits_in_a_text_field() {
     let mut app = vim();
-    send(&mut app, [key('1'), key('c')]);
+    send(&mut app, [key('1'), key('d')]);
     send(&mut app, typed("helo"));
 
     send(&mut app, [press(KeyCode::Left)]);
@@ -463,7 +458,7 @@ fn the_cursor_moves_and_edits_in_a_text_field() {
 #[test]
 fn a_paste_goes_into_the_text_field_on_one_line() {
     let mut app = vim();
-    send(&mut app, [key('1'), key('c')]);
+    send(&mut app, [key('1'), key('e'), ctrl('u')]);
     send(&mut app, typed("see "));
 
     send(&mut app, [Event::Paste("the\nnotes".to_owned())]);
@@ -491,16 +486,16 @@ fn esc_in_a_prompt_or_the_form_sends_nothing() {
             Preset::Vim => key('a'),
             Preset::Standard => ctrl('a'),
         };
-        send(&mut app, [key('1'), key('c')]);
+        send(&mut app, [key('1'), key('d')]);
         send(&mut app, typed("Never mind"));
-        let comment = send(&mut app, [esc()]);
+        let prompt = send(&mut app, [esc()]);
         send(&mut app, [add]);
         send(&mut app, typed("Pay rent"));
         send(&mut app, [press(KeyCode::Tab), press(KeyCode::Tab)]);
         send(&mut app, typed("tomorrow"));
         let form = send(&mut app, [esc()]);
 
-        assert!(commands(&comment).is_empty());
+        assert!(commands(&prompt).is_empty());
         assert!(commands(&form).is_empty());
         assert!(app.state().modals.is_empty());
         assert!(
@@ -542,12 +537,10 @@ fn submitted(text: &str) -> Vec<Event> {
 
 #[test]
 fn an_edit_from_the_list_changes_the_task_it_opened_on_after_a_sync_reorders_the_list() {
-    let openers: [(Event, Vec<Event>); 5] = [
+    let openers: [(Event, Vec<Event>); 3] = [
         (key('e'), submitted(" x")),
-        (key('E'), submitted(" x")),
         (key('d'), submitted(" x")),
         (key('p'), vec![key('1')]),
-        (key('c'), submitted("On my way")),
     ];
     for (open, submit) in openers {
         let mut app = vim();
@@ -567,9 +560,6 @@ fn an_edit_from_the_list_changes_the_task_it_opened_on_after_a_sync_reorders_the
             .get("id")
             .or_else(|| sent[0].args.get("item_id"));
         assert_eq!(target.and_then(|id| id.as_str()), Some("t-call"));
-        let shown = &app.state().comments;
-        let on_shown_task = shown.iter().any(|comment| comment.content == "On my way");
-        assert_eq!(on_shown_task, sent[0].r#type == "note_add");
     }
 }
 

@@ -2,6 +2,7 @@
 //! effects carried out against a [`TodoistClient`], each answer fed back as
 //! an [`Event`]. The one place that reads the clock.
 
+use std::collections::VecDeque;
 use std::future::Future;
 use std::io;
 use std::ops::ControlFlow;
@@ -20,13 +21,14 @@ use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 use tracing::{info, warn};
 
-use crate::app::{App, DEFAULT_IDLE_TIMEOUT_SECS, Effect, Event, State, command_request};
+use crate::app::{App, DEFAULT_IDLE_TIMEOUT_SECS, Effect, Event, State, Writing, command_request};
 use crate::browser;
 use crate::cache::{self, Cache};
 use crate::config::Config;
 use crate::config_write;
 use crate::keys::Keymap;
 use crate::release::{Record, ReleaseCache, ReleaseCheck};
+use crate::terminal;
 use crate::todoist::TodoistClient;
 use crate::ui::theme::{self, Theme};
 
@@ -242,7 +244,7 @@ where
         saves,
         releases,
     };
-    let result = drive(app, &outside, answers, input, shutdown).await;
+    let result = drive(app, &outside, &mut System, answers, input, shutdown).await;
     // However the loop ended, what the store gained since the last write
     // goes to the writer, which `run` waits for.
     if let Some(effect) = app.state().unsaved_cache() {
@@ -256,6 +258,7 @@ where
 async fn drive<B, C, I, S>(
     app: &mut App<B>,
     outside: &Outside<'_, C>,
+    editor: &mut impl Editor,
     mut answers: mpsc::UnboundedReceiver<Event>,
     mut input: I,
     shutdown: S,
@@ -271,16 +274,24 @@ where
     let mut ticks = tokio::time::interval(TICK);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
 
-    let mut next = Some(Event::Start);
+    let mut next = VecDeque::from([Event::Start]);
     loop {
-        if let Some(event) = next.take() {
+        while let Some(event) = next.pop_front() {
             for effect in app.handle(event)? {
-                if outside.execute(app.state(), effect).is_break() {
-                    return Ok(());
+                match effect {
+                    Effect::OpenEditor { writing, text } => {
+                        let dir = outside.editing_dir();
+                        next.push_back(hand_to_editor(app, editor, &dir, writing, &text)?);
+                    }
+                    effect => {
+                        if outside.execute(app.state(), effect).is_break() {
+                            return Ok(());
+                        }
+                    }
                 }
             }
         }
-        next = tokio::select! {
+        next.extend(tokio::select! {
             () = &mut shutdown => Some(Event::Shutdown),
             Some(answer) = answers.recv() => Some(answer),
             read = input.next() => match read {
@@ -288,8 +299,50 @@ where
                 Some(read) => from_terminal(read?),
             },
             _ = ticks.tick() => Some(Event::Tick { now: clock() }),
-        };
+        });
     }
+}
+
+/// The user's editor, which [`Effect::OpenEditor`] hands the terminal to.
+/// Tests swap in a fake.
+trait Editor {
+    /// Runs the editor on a new file holding `text` in `dir` until it exits,
+    /// and returns what it saved.
+    fn edit(&mut self, text: &str, dir: &Path) -> anyhow::Result<String>;
+}
+
+/// `$EDITOR` in the real terminal.
+struct System;
+
+impl Editor for System {
+    fn edit(&mut self, text: &str, dir: &Path) -> anyhow::Result<String> {
+        terminal::edit(text, dir)
+    }
+}
+
+/// Runs the editor for `writing` on `text`, then draws the whole screen,
+/// which the editor drew over, and returns the event that answers it. The
+/// editor owns the terminal until it exits, so the loop waits for it here:
+/// nothing is read or drawn meanwhile. Input is read only between events,
+/// and this one came from a key, so no reader is waiting on the terminal.
+fn hand_to_editor<B>(
+    app: &mut App<B>,
+    editor: &mut impl Editor,
+    dir: &Path,
+    writing: Writing,
+    text: &str,
+) -> anyhow::Result<Event>
+where
+    B: Backend,
+    B::Error: Send + Sync + 'static,
+{
+    info!("handing the terminal to the editor");
+    let result = editor.edit(text, dir).map_err(|error| format!("{error:#}"));
+    if let Err(error) = &result {
+        warn!("the editor failed: {error}");
+    }
+    app.redraw_all()?;
+    Ok(Event::EditorClosed { writing, result })
 }
 
 /// Whether `error`, from resolving the token, says there is none, so the
@@ -437,6 +490,15 @@ struct Outside<'a, C> {
 }
 
 impl<C: TodoistClient> Outside<'_, C> {
+    /// Where the editor's temporary file goes: the cache folder, or the
+    /// system's temporary folder when there is none (`--demo`), which
+    /// ratatoist must not write in.
+    fn editing_dir(&self) -> PathBuf {
+        self.files
+            .as_ref()
+            .map_or_else(std::env::temp_dir, |files| files.cache.clone())
+    }
+
     /// Carries out `effect`. A request runs in its own task and comes back
     /// as an event; a file to save goes to the writer.
     fn execute(&self, state: &State, effect: Effect) -> ControlFlow<()> {
@@ -541,6 +603,8 @@ impl<C: TodoistClient> Outside<'_, C> {
                     warn!("{error:#}");
                 }
             }
+            // `drive` runs the editor itself: it needs the app to redraw.
+            Effect::OpenEditor { .. } => {}
         }
         ControlFlow::Continue(())
     }
@@ -1345,5 +1409,136 @@ mod tests {
         )
         .await
         .unwrap();
+    }
+
+    /// Records what each editor opened on and where, and saves `saves`.
+    struct FakeEditor {
+        opened: Vec<(String, PathBuf)>,
+        saves: Result<String, &'static str>,
+    }
+
+    impl FakeEditor {
+        fn saving(saves: Result<&str, &'static str>) -> Self {
+            Self {
+                opened: Vec::new(),
+                saves: saves.map(str::to_owned),
+            }
+        }
+    }
+
+    impl Editor for FakeEditor {
+        fn edit(&mut self, text: &str, dir: &Path) -> anyhow::Result<String> {
+            self.opened.push((text.to_owned(), dir.to_owned()));
+            self.saves.clone().map_err(|error| anyhow::anyhow!(error))
+        }
+    }
+
+    /// Drives the app on the fixture account with `editor`, pressing `keys`
+    /// once the first sync is in, until five seconds have passed.
+    async fn drive_with_editor(
+        keys: &str,
+        editor: &mut FakeEditor,
+        files: Option<Files>,
+    ) -> (App<TestBackend>, FakeClient) {
+        let state = start(&Config::default(), &UiSettings::default());
+        let mut app = App::new(TestBackend::new(80, 24), state).unwrap();
+        let client = account();
+        let writer = Writer::start(|_| {});
+        let (answers, receiver) = mpsc::unbounded_channel();
+        let outside = Outside {
+            client: &client,
+            syncs: sync_lane(answers.clone()),
+            answers,
+            files,
+            saves: writer.saves,
+            releases: None,
+        };
+        let presses: Vec<io::Result<TerminalEvent>> = keys
+            .chars()
+            .map(|c| {
+                let key = crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Char(c));
+                Ok(TerminalEvent::Key(key))
+            })
+            .collect();
+        let input = futures_util::stream::once(async move {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            futures_util::stream::iter(presses)
+        })
+        .flatten()
+        .chain(futures_util::stream::pending());
+        let shutdown = tokio::time::sleep(Duration::from_secs(5));
+        drive(
+            &mut app,
+            &outside,
+            editor,
+            receiver,
+            Box::pin(input),
+            shutdown,
+        )
+        .await
+        .unwrap();
+        (app, client)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_editor_s_comment_is_sent() {
+        let mut editor = FakeEditor::saving(Ok("Line one\n\nLine two\n"));
+
+        let (app, client) = drive_with_editor("c", &mut editor, None).await;
+
+        assert_eq!(editor.opened, [(String::new(), std::env::temp_dir())]);
+        let sent = client.commands();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].r#type, "note_add");
+        assert_eq!(sent[0].args["content"], "Line one\n\nLine two");
+        assert!(app.state().failures.is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_editor_s_file_goes_in_the_cache_folder_of_a_real_account() {
+        let files = files("editor-dir");
+        let mut editor = FakeEditor::saving(Ok(""));
+
+        drive_with_editor("c", &mut editor, Some(files.clone())).await;
+        remove(&files);
+
+        assert_eq!(editor.opened, [(String::new(), files.cache.clone())]);
+    }
+
+    #[test]
+    fn the_whole_screen_is_drawn_again_after_the_editor() {
+        let state = start(&Config::default(), &UiSettings::default());
+        let mut app = App::new(TestBackend::new(80, 24), state).unwrap();
+        let frames = app.frames_drawn();
+        let writing = Writing::Comment {
+            task_id: "t".to_owned(),
+            subject: "Task".to_owned(),
+        };
+
+        let event = hand_to_editor(
+            &mut app,
+            &mut FakeEditor::saving(Ok("done")),
+            Path::new("/nowhere"),
+            writing,
+            "",
+        )
+        .unwrap();
+
+        assert!(
+            app.frames_drawn() > frames,
+            "the screen was not drawn again"
+        );
+        assert!(matches!(event, Event::EditorClosed { result: Ok(text), .. } if text == "done"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_editor_that_fails_sends_nothing() {
+        let mut editor = FakeEditor::saving(Err("`vi` exited with exit status: 1"));
+
+        let (app, client) = drive_with_editor("c", &mut editor, None).await;
+
+        assert_eq!(editor.opened.len(), 1);
+        assert!(client.commands().is_empty());
+        assert_eq!(app.state().failures.len(), 1);
     }
 }

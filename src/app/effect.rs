@@ -1,3 +1,4 @@
+use super::compose::Writing;
 use crate::release::Record;
 use crate::todoist::CompletedQuery;
 use crate::todoist::sync::{SyncCommand, SyncRequest};
@@ -48,5 +49,11 @@ pub enum Effect {
     SaveTheme(String),
     /// Open this page in the user's browser. Nothing comes back.
     OpenUrl(String),
+    /// Hand the terminal to the user's editor on a temporary file holding
+    /// `text`, for `writing`. Answered by [`super::Event::EditorClosed`].
+    OpenEditor {
+        writing: Writing,
+        text: String,
+    },
     Quit,
 }

@@ -108,20 +108,6 @@ fn standard_call_detail(columns: u16, rows: u16) -> App<TestBackend> {
 }
 
 #[test]
-fn esc_cancels_a_comment_and_sends_nothing() {
-    let mut app = sized(120, 36);
-    open_call_detail(&mut app);
-    send(&mut app, [key('c')]);
-    send(&mut app, "Never mind".chars().map(key));
-
-    let effects = send(&mut app, [press(KeyCode::Esc)]);
-
-    assert!(command_types(&effects).is_empty(), "{effects:?}");
-    assert!(app.state().modals.is_empty());
-    assert!(!shows(&app, "Never mind"));
-}
-
-#[test]
 fn esc_cancels_a_field_edit_and_sends_nothing() {
     let mut app = sized(120, 36);
     open_call_detail(&mut app);
@@ -137,17 +123,17 @@ fn esc_cancels_a_field_edit_and_sends_nothing() {
 }
 
 #[test]
-fn esc_in_the_standard_preset_cancels_a_comment_and_a_field_edit() {
+fn esc_in_the_standard_preset_cancels_a_field_edit() {
     let mut app = standard_call_detail(120, 36);
 
-    send(&mut app, [key('c')]);
-    send(&mut app, "Never mind".chars().map(key));
-    let comment = send(&mut app, [press(KeyCode::Esc)]);
+    send(&mut app, [key('d')]);
+    send(&mut app, "tomorrow".chars().map(key));
+    let due = send(&mut app, [press(KeyCode::Esc)]);
     send(&mut app, [key('e')]);
     send(&mut app, " soon".chars().map(key));
     let field = send(&mut app, [press(KeyCode::Esc)]);
 
-    assert!(command_types(&comment).is_empty(), "{comment:?}");
+    assert!(command_types(&due).is_empty(), "{due:?}");
     assert!(command_types(&field).is_empty(), "{field:?}");
     assert!(app.state().modals.is_empty());
 }
@@ -218,19 +204,11 @@ fn editing_the_due_date_from_the_narrow_list_says_so_in_the_title() {
 }
 
 #[test]
-fn editing_the_description_from_the_narrow_list_says_so_in_the_title() {
-    let app = edit_from_the_narrow_list('E');
-    assert!(shows(&app, " Description of Call the dentist "));
-}
-
-#[test]
 fn each_edit_in_the_shown_detail_draws_in_place_without_a_popup_title() {
     for (columns, rows) in [(120, 36), (80, 24)] {
         for (edit, title) in [
             ('e', " Content of Call the dentist "),
-            ('E', " Description of Call the dentist "),
             ('d', " Due date of Call the dentist "),
-            ('c', " Comment on Call the dentist "),
         ] {
             let mut app = edit_in_the_detail(columns, rows, edit);
             send(&mut app, "zq".chars().map(key));
@@ -258,22 +236,6 @@ fn a_prompt_never_draws_in_place_while_the_lists_load_or_cannot() {
 }
 
 #[test]
-fn a_comment_in_place_goes_under_new_comment_at_the_end_of_the_thread() {
-    let mut app = edit_in_the_detail(120, 36, 'c');
-    send(&mut app, "zq".chars().map(key));
-
-    let lines = screen(&app);
-    let heading = lines.iter().position(|line| line.contains("New comment"));
-    let input = lines.iter().position(|line| line.contains("zq"));
-    let last_comment = lines
-        .iter()
-        .position(|line| line.contains("Thanks, I will call after ten."));
-    assert!(heading.is_some());
-    assert!(last_comment < heading);
-    assert!(heading < input);
-}
-
-#[test]
 fn the_detail_takes_the_focus_while_it_edits_in_place() {
     let mut app = sized(120, 36);
     send(&mut app, [key('1'), key('j'), key('e')]);
@@ -290,13 +252,6 @@ fn an_in_place_edit_of_the_content_at_120x36() {
     let mut app = sized(120, 36);
     send(&mut app, [key('1'), key('j'), key('e')]);
     send(&mut app, " soon".chars().map(key));
-    assert_snapshot!(app.backend());
-}
-
-#[test]
-fn an_in_place_comment_at_80x24() {
-    let mut app = edit_in_the_detail(80, 24, 'c');
-    send(&mut app, "Booked".chars().map(key));
     assert_snapshot!(app.backend());
 }
 

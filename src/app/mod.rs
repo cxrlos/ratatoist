@@ -4,6 +4,7 @@
 
 mod action;
 mod browse;
+mod compose;
 mod confirm;
 mod date_input;
 mod deadline;
@@ -35,6 +36,7 @@ mod view;
 
 pub use action::{Action, Editable, RescheduleTo};
 pub use browse::{LabelRow, TreeItem, TreeRow};
+pub use compose::Writing;
 pub use confirm::{Confirm, Confirmed};
 pub use effect::Effect;
 pub use event::Event;
@@ -118,6 +120,20 @@ impl<B: Backend> App<B> {
 
     pub fn backend(&self) -> &B {
         self.terminal.backend()
+    }
+
+    /// Draws the whole screen again, as after another program drew over it.
+    /// Clears and forgets the last frame as `Terminal::clear` does, through
+    /// `resize`, then draws as a resize to the current size does.
+    pub fn redraw_all(&mut self) -> Result<(), B::Error> {
+        let size = self.terminal.size()?;
+        self.terminal
+            .resize(ratatui::layout::Rect::new(0, 0, size.width, size.height))?;
+        self.handle(Event::Resize {
+            width: size.width,
+            height: size.height,
+        })?;
+        Ok(())
     }
 
     fn draw(&mut self) -> Result<(), B::Error> {

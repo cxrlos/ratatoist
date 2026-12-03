@@ -10,6 +10,7 @@ use jiff::Zoned;
 use jiff::tz::TimeZone;
 use ratatoist::app::{
     App, Effect, Event, GroupKind, ListRow, Modal, Pane, PickerKind, PromptField, Screen, State,
+    Writing,
 };
 use ratatoist::config;
 use ratatoist::runtime::{UiSettings, initial_state_from};
@@ -581,12 +582,21 @@ fn a_long_due_string_sent_is_cut_with_an_ellipsis_beside_the_content() {
 
 /// The opener of each edit key, checked against the task the list focuses.
 fn assert_edit_keys_act_on(app_at: impl Fn() -> App<TestBackend>) {
-    for (edit, field) in [
-        ('e', PromptField::Content),
-        ('E', PromptField::Description),
-        ('d', PromptField::DueDate),
-        ('c', PromptField::Comment),
-    ] {
+    for edit in ['E', 'c'] {
+        let mut app = app_at();
+        let id = focused_id(&app);
+        let effects = send(&mut app, [key(edit)]);
+        let task_id = effects.iter().find_map(|effect| match effect {
+            Effect::OpenEditor {
+                writing: Writing::Comment { task_id, .. } | Writing::Description { task_id, .. },
+                ..
+            } => Some(task_id.clone()),
+            _ => None,
+        });
+        assert_eq!(task_id, Some(id));
+    }
+
+    for (edit, field) in [('e', PromptField::Content), ('d', PromptField::DueDate)] {
         let mut app = app_at();
         let id = focused_id(&app);
         send(&mut app, [key(edit)]);

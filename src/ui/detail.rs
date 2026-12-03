@@ -176,19 +176,11 @@ fn build(
     lines.extend(field(state, "Labels", labels, width));
 
     lines.push(Line::default());
-    match edits(PromptField::Description) {
-        Some(prompt) => {
-            input = Some(lines.len());
-            lines.push(prompt::input_line(state, prompt, room));
-            lines.push(prompt::hint_line(state, prompt, room));
-        }
-        None if task.description.trim().is_empty() => {
-            lines.push(Line::styled("No description.", muted));
-        }
-        None => {
-            for paragraph in task.description.lines() {
-                lines.extend(wrap(&plain(paragraph), width, &[], &[]));
-            }
+    if task.description.trim().is_empty() {
+        lines.push(Line::styled("No description.", muted));
+    } else {
+        for paragraph in task.description.lines() {
+            lines.extend(wrap(&plain(paragraph), width, &[], &[]));
         }
     }
 
@@ -215,13 +207,6 @@ fn build(
             lines.push(Line::default());
         }
         lines.extend(comment_lines(state, comment, width));
-    }
-    if let Some(prompt) = edits(PromptField::Comment) {
-        lines.push(Line::default());
-        lines.push(Line::styled("New comment", bold));
-        input = Some(lines.len());
-        lines.push(prompt::input_line(state, prompt, room));
-        lines.push(prompt::hint_line(state, prompt, room));
     }
 
     lines.push(Line::default());
