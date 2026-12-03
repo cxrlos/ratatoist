@@ -85,8 +85,20 @@ A tag a task can carry any number of, shared across projects.
 _Avoid_: tag, context
 
 **Filter**:
-A saved Todoist query (for example `today | overdue`) that selects tasks across projects.
+A saved Todoist query (for example `today | overdue`) that selects tasks across projects. Enter on it in Filters & labels opens its filter list. A frozen filter is one over the plan's limit: listed, but it does not open.
 _Avoid_: view, smart list, search
+
+**Filter query**:
+A query in Todoist's filter syntax, a saved Filter's or one typed after `F`. Todoist runs it; ratatoist splits it on its top-level commas into parts, each one request.
+_Avoid_: search, filter on its own
+
+**Filter list**:
+The task list a Filter query opens: one group per part, headed by that part, in the order typed, with the tasks Todoist answered. It lives for the session only and runs again when a sync changes the tasks.
+_Avoid_: view, saved search, results page
+
+**Filters & labels**:
+Tab 5: the saved Filters, then the Labels, each opening its task list.
+_Avoid_: Labels tab, views
 
 **List filter**:
 What `f` narrows the task list on screen to: open, completed or all tasks, a due bucket (overdue, today, this week) or a priority. It exists only in ratatoist; a saved Filter is Todoist's.

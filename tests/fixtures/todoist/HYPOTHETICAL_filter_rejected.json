@@ -1,0 +1,7 @@
+{
+  "error": "Invalid filter query",
+  "error_code": 20,
+  "error_extra": {},
+  "error_tag": "INVALID_ARGUMENT_VALUE",
+  "http_code": 400
+}

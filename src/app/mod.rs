@@ -44,13 +44,13 @@ pub use activity::{
     on_screen as activity_on_screen, plan_activity_days, plan_has_activity,
 };
 pub use analytics::AnalyticsState;
-pub use browse::{LabelRow, TreeItem, TreeRow};
+pub use browse::{FilterRow, LabelRow, LabelsItem, LabelsRow, TreeItem, TreeRow};
 pub use compose::Writing;
 pub use confirm::{Confirm, Confirmed};
 pub use effect::Effect;
 pub use event::Event;
 pub use failure::{ERROR_LOG_CAP, ErrorKind, ErrorLog, Failure, LoadError};
-pub use filters::{FilterList, can_query_filter};
+pub use filters::{FilterList, FilterPart, FilterRuns, can_query_filter, split_query};
 pub use live::{LIVE_DEBOUNCE, LiveLink, POLL_INTERVAL};
 pub use modal::Modal;
 pub use move_task::Destination;

@@ -7,9 +7,9 @@ use ratatui::layout::Size;
 
 use super::activity::ActivityState;
 use super::analytics::AnalyticsState;
-use super::browse::TreeItem;
+use super::browse::{LabelsItem, TreeItem};
 use super::failure::{ErrorLog, Failure, LoadError};
-use super::filters::FilterList;
+use super::filters::{FilterList, FilterRuns};
 use super::live::LiveLink;
 use super::modal::Modal;
 use super::release::ReleaseState;
@@ -136,8 +136,8 @@ pub struct State {
     pub collapsed_folders: HashSet<String>,
     /// The row the Projects tree focuses, when it is on one.
     pub tree_focus: Option<TreeItem>,
-    /// The label the Labels screen focuses, by name.
-    pub label_focus: Option<String>,
+    /// The filter or label Filters & labels focuses, by id or name.
+    pub label_focus: Option<LabelsItem>,
     /// The label whose tasks the list on the Labels screen shows.
     pub opened_label: Option<String>,
     /// Projects whose last write was rolled back, with why, until they
@@ -193,6 +193,9 @@ pub struct State {
     pub triage: Option<Triage>,
     /// The filter list on screen, a saved filter's or a typed query's.
     pub filter_list: Option<FilterList>,
+    /// The filter runs' numbering, each saved filter's last count and a
+    /// typed query waiting for its answers.
+    pub filter_runs: FilterRuns,
     /// What the Analytics screen has loaded.
     pub analytics: AnalyticsState,
     /// The activity logs loaded this session.
@@ -269,6 +272,7 @@ impl State {
             selection: Selection::default(),
             triage: None,
             filter_list: None,
+            filter_runs: FilterRuns::default(),
             analytics: AnalyticsState::default(),
             activity: ActivityState::default(),
         }

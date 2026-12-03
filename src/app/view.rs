@@ -9,6 +9,7 @@ use jiff::civil::Date;
 use jiff::tz::TimeZone;
 
 use super::browse::LabelRow;
+use super::filters::FilterList;
 use super::state::{COUNTED_FILTERS, ListFilter, OverviewStats, Pane, Screen, Sort, State};
 use super::store::{Keyed, Table};
 use super::upcoming;
@@ -33,17 +34,22 @@ struct ListKey {
     sort: Sort,
     selected_project: usize,
     opened_label: Option<String>,
+    /// The filter list's run and how many answers it took.
+    filter_list: Option<(u64, u64)>,
     overdue_folded: bool,
     upcoming_week: u16,
     upcoming_days: u8,
 }
 
-/// Where a row's task is: at a position of the store's tasks, or of the
-/// completed tasks loaded for the listed project.
+/// Where a row's task is: at a position of the store's tasks, of the
+/// completed tasks loaded for the listed project, or of a filter's answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum At {
     Store(usize),
     Completed(usize),
+    /// A task a filter list's part (the first) returned that the store
+    /// lacks, at its position in the answer (the second).
+    Filter(usize, usize),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -285,6 +291,10 @@ impl State {
             sort: self.sort,
             selected_project: self.selected_project,
             opened_label: self.opened_label.clone(),
+            filter_list: self
+                .filter_list
+                .as_ref()
+                .map(|list| (list.seq, list.answers)),
             overdue_folded: self.overdue_section_collapsed,
             upcoming_week: self.upcoming_week,
             upcoming_days: self.upcoming_days,
@@ -345,6 +355,12 @@ impl State {
                 .as_deref()
                 .and_then(|project_id| self.completed_cache.get(project_id))
                 .and_then(|cached| cached.get(index)),
+            At::Filter(part, index) => self
+                .filter_list
+                .as_ref()
+                .and_then(|list| list.parts.get(part))
+                .and_then(|part| part.tasks.as_ref())
+                .and_then(|tasks| tasks.get(index)),
         }
     }
 
@@ -377,6 +393,12 @@ impl State {
         if !tree.is_top_level(at) || !self.is_open_and_mine(task) {
             return false;
         }
+        self.matches_filter(task, filter)
+    }
+
+    /// Whether `filter` keeps `task` by its due date or priority; open,
+    /// completed and all narrow nothing here.
+    fn matches_filter(&self, task: &Task, filter: ListFilter) -> bool {
         match filter {
             ListFilter::Overdue => self.due_bucket(task) == DueBucket::Overdue,
             ListFilter::DueToday => self.due_bucket(task) == DueBucket::Today,
@@ -424,6 +446,9 @@ impl State {
     /// The title of the task list's pane: the screen's name, or the
     /// project's where it lists one project.
     pub fn list_title(&self) -> String {
+        if let Some(list) = self.shown_filter_list() {
+            return list.title.clone();
+        }
         match (self.list_project(), &self.opened_label) {
             (Some(project), _) => project.name.clone(),
             (None, Some(label)) if self.screen == Screen::Labels => format!("@{label}"),
@@ -433,11 +458,18 @@ impl State {
 
     /// The one muted sentence an empty task list shows.
     pub fn empty_list_sentence(&self) -> String {
+        let filter_list = self.shown_filter_list();
+        if let Some(reason) = filter_list.and_then(FilterList::rejected) {
+            return reason.to_owned();
+        }
         if self.list_filter != ListFilter::default() {
             return format!(
                 "No tasks match {}.",
                 self.list_filter.label().to_lowercase()
             );
+        }
+        if filter_list.is_some_and(FilterList::is_loading) {
+            return "Running the filter…".to_owned();
         }
         match self.screen {
             Screen::Today => "Nothing due today.".to_owned(),
@@ -593,7 +625,10 @@ impl State {
         match self.screen {
             Screen::Today => self.today_rows(tree, filter),
             Screen::Upcoming => self.upcoming_rows(tree, filter),
-            Screen::Labels => self.label_list_rows(tree, filter),
+            Screen::Labels => match &self.filter_list {
+                Some(list) => self.filter_list_rows(list, filter),
+                None => self.label_list_rows(tree, filter),
+            },
             Screen::Inbox | Screen::Projects => self.project_rows(tree, filter),
             Screen::Analytics => Vec::new(),
         }
@@ -682,6 +717,52 @@ impl State {
                 false,
                 tasks,
             );
+        }
+        rows
+    }
+
+    /// A filter list: a group for each part that answered, headed by its
+    /// query, holding the open tasks `filter` keeps, each as the store has
+    /// it, else as Todoist returned it, in Todoist's order unless sorted.
+    /// Nothing while Todoist refused a part.
+    fn filter_list_rows(&self, list: &FilterList, filter: ListFilter) -> Vec<Row> {
+        if list.rejected().is_some() || filter == ListFilter::Completed {
+            return Vec::new();
+        }
+        let mut rows = Vec::new();
+        for (part, entry) in list.parts.iter().enumerate() {
+            let Some(returned) = &entry.tasks else {
+                continue;
+            };
+            let mut tasks: Vec<(At, &Task)> = returned
+                .iter()
+                .enumerate()
+                .filter_map(|(index, task)| match self.store.tasks.position(&task.id) {
+                    Some(at) => self.store.tasks.get(at).map(|task| (At::Store(at), task)),
+                    None => Some((At::Filter(part, index), task)),
+                })
+                .filter(|(_, task)| is_open(task) && self.matches_filter(task, filter))
+                .collect();
+            match self.sort {
+                Sort::Order => {}
+                Sort::Priority => tasks.sort_by_key(|(_, task)| std::cmp::Reverse(task.priority)),
+                Sort::DueDate => tasks.sort_by_key(|(_, task)| {
+                    task.due.as_ref().map_or("9999", |due| due.date.as_str())
+                }),
+                Sort::Created => tasks.sort_by(|(_, a), (_, b)| {
+                    let added = |task: &Task| task.added_at.clone().unwrap_or_default();
+                    added(b).cmp(&added(a))
+                }),
+            }
+            if tasks.is_empty() {
+                continue;
+            }
+            rows.push(Row::Header(Group {
+                kind: GroupKind::Query(entry.query.clone()),
+                count: tasks.len(),
+                folded: false,
+            }));
+            rows.extend(tasks.into_iter().map(|(at, _)| Row::Task { at, depth: 0 }));
         }
         rows
     }
@@ -1078,6 +1159,8 @@ pub enum GroupKind {
     Day(Date),
     /// The tasks of one project, by its name.
     Project(String),
+    /// The tasks one part of a filter list's query matched, by that part.
+    Query(String),
 }
 
 /// Adds the group of the store's tasks at `tasks` under its header, leaving

@@ -124,11 +124,15 @@ pub fn update(state: &mut State, event: Event) -> Update {
             }
         }
         Event::Synced(result) => {
+            let tasks = state.store.tasks.stamp();
             state.synced(result, &mut effects);
+            filters::store_changed(state, tasks, &mut effects);
             Update::redraw(effects)
         }
         Event::CommandsSent { uuids, result } => {
+            let tasks = state.store.tasks.stamp();
             state.commands_sent(&uuids, result, &mut effects);
+            filters::store_changed(state, tasks, &mut effects);
             Update::redraw(effects)
         }
         Event::QuickAdded { request, result } => {
@@ -544,7 +548,7 @@ impl State {
                 self.open_detail(effects);
                 true
             }
-            Action::OpenList => self.open_list(),
+            Action::OpenList => self.open_list(effects),
             Action::ToggleComplete => {
                 self.complete_selected_task(effects);
                 true
@@ -613,6 +617,7 @@ impl State {
         self.upcoming_week = 0;
         self.selected_task = 0;
         self.detail_scroll = 0;
+        self.filter_list = None;
         true
     }
 
@@ -1077,7 +1082,7 @@ impl State {
             return;
         };
         if let Some(reason) = prompt.field.refusal(&text) {
-            prompt.error = Some(reason);
+            prompt.error = Some(reason.into());
             return;
         }
         let field = prompt.field;
@@ -1088,11 +1093,15 @@ impl State {
                     self.submit_field_edit(field, day, effects);
                 }
                 Err(reason) => {
-                    prompt.error = Some(reason);
+                    prompt.error = Some(reason.into());
                     return;
                 }
             },
-            PromptField::FilterQuery => filters::submit(self, &text, effects),
+            PromptField::FilterQuery => {
+                prompt.error = None;
+                filters::submit(self, &text, effects);
+                return;
+            }
             PromptField::DueDate if prompt.task_id.is_empty() => {
                 selection::set_due(self, &text, effects);
             }
@@ -1100,7 +1109,7 @@ impl State {
                 let task_id = prompt.task_id.clone();
                 if let Err(reason) = reminders::add(self, &task_id, &text, effects) {
                     if let Some(Modal::Prompt(prompt)) = self.modals.last_mut() {
-                        prompt.error = Some(reason);
+                        prompt.error = Some(reason.into());
                     }
                     return;
                 }

@@ -720,8 +720,13 @@ fn every_fixture_parses_into_the_model() {
                 serde_json::from_value::<ratatoist::todoist::model::CompletedStats>(value).map(drop)
             }
             "HYPOTHETICAL_quick_add.json" => serde_json::from_value::<Task>(value).map(drop),
-            "HYPOTHETICAL_rate_limited.json" | "HYPOTHETICAL_server_error.json" => {
+            "HYPOTHETICAL_rate_limited.json"
+            | "HYPOTHETICAL_server_error.json"
+            | "HYPOTHETICAL_filter_rejected.json" => {
                 serde_json::from_value::<SyncCommandError>(value).map(drop)
+            }
+            "HYPOTHETICAL_filter_tasks.json" => {
+                serde_json::from_value::<Paginated<Task>>(value).map(drop)
             }
             other => panic!("{other} has no model type in this test"),
         };

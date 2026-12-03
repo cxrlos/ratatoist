@@ -1,0 +1,35 @@
+{
+  "results": [
+    {
+      "id": "t-cake",
+      "content": "Order a cake",
+      "description": "",
+      "project_id": "p-inbox",
+      "section_id": null,
+      "parent_id": null,
+      "child_order": 6,
+      "priority": 4,
+      "labels": ["errand"],
+      "checked": false,
+      "is_deleted": false,
+      "due": null,
+      "note_count": 0
+    },
+    {
+      "id": "t-elsewhere",
+      "content": "Renew the studio lease",
+      "description": "",
+      "project_id": "p-shared-elsewhere",
+      "section_id": null,
+      "parent_id": null,
+      "child_order": 0,
+      "priority": 4,
+      "labels": [],
+      "checked": false,
+      "is_deleted": false,
+      "due": null,
+      "note_count": 0
+    }
+  ],
+  "next_cursor": null
+}

@@ -3,6 +3,8 @@
 //! and palette queries are overlays of their own; comments and descriptions
 //! are written in `$EDITOR` (`compose.rs`).
 
+use std::borrow::Cow;
+
 use super::{Modal, State, TextField};
 
 /// What a prompt writes.
@@ -85,7 +87,7 @@ pub struct Prompt {
     pub field: PromptField,
     pub task_id: String,
     pub subject: String,
-    pub error: Option<&'static str>,
+    pub error: Option<Cow<'static, str>>,
 }
 
 /// Opens the prompt that writes `field` of the focused task. Content starts

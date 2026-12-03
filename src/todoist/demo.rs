@@ -82,6 +82,7 @@ pub fn account(now: &Zoned) -> Account {
             "projects": projects(),
             "sections": sections(),
             "labels": labels(),
+            "filters": filters(),
             "items": items,
             "notes": notes,
             "reminders": reminders(&at),
@@ -220,8 +221,15 @@ impl TodoistClient for DemoClient {
         decode(item)
     }
 
-    async fn filter_tasks(&self, _query: &str) -> Result<Vec<Task>, ClientError> {
-        Ok(Vec::new())
+    async fn filter_tasks(&self, query: &str) -> Result<Vec<Task>, ClientError> {
+        let items = self
+            .store()
+            .filter(query)
+            .map_err(|error| ClientError::Http {
+                status: 400,
+                message: json!({ "error": error, "http_code": 400 }).to_string(),
+            })?;
+        decode(Value::Array(items))
     }
 
     async fn completed_stats(&self) -> Result<CompletedStats, ClientError> {
@@ -650,6 +658,65 @@ impl Store {
         item
     }
 
+    /// The open tasks the filter `query` matches, in the account's order,
+    /// or why it cannot be read. It reads a small part of Todoist's
+    /// grammar: `today`, `overdue`, `no date`, `p1` to `p4`, `#Project`,
+    /// `@label`, `&`, `|`, `!` and parentheses.
+    fn filter(&mut self, query: &str) -> Result<Vec<Value>, String> {
+        let query = Query::parse(query)?;
+        let today = self.today.to_string();
+        let projects = self.list("projects").clone();
+        let project_named = |name: &str| {
+            projects
+                .iter()
+                .find(|p| {
+                    p["name"]
+                        .as_str()
+                        .is_some_and(|n| n.eq_ignore_ascii_case(name))
+                })
+                .and_then(|p| p["id"].as_str())
+                .map(str::to_owned)
+        };
+        let mut terms = Vec::new();
+        query.terms(&mut terms);
+        for term in terms {
+            if let Some(name) = term.strip_prefix('#')
+                && project_named(name).is_none()
+            {
+                return Err(format!("Project not found: {name}"));
+            }
+        }
+        let matches = |item: &Value, term: &str| {
+            let day = item["due"]["date"].as_str().and_then(|date| date.get(..10));
+            let lower = term.to_lowercase();
+            match lower.as_str() {
+                "today" => day == Some(today.as_str()),
+                "overdue" => day.is_some_and(|day| day < today.as_str()),
+                "no date" => day.is_none(),
+                "p1" | "p2" | "p3" | "p4" => {
+                    let screen = lower.get(1..).and_then(|n| n.parse::<i64>().ok());
+                    item["priority"].as_i64() == screen.map(|screen| 5 - screen)
+                }
+                _ => match (term.strip_prefix('#'), term.strip_prefix('@')) {
+                    (Some(name), _) => {
+                        project_named(name).is_some_and(|id| item["project_id"] == id)
+                    }
+                    (_, Some(label)) => item["labels"]
+                        .as_array()
+                        .is_some_and(|labels| labels.iter().any(|l| l == label)),
+                    _ => false,
+                },
+            }
+        };
+        Ok(self
+            .list("items")
+            .iter()
+            .filter(|item| item["checked"] != true && item["is_deleted"] != true)
+            .filter(|item| query.holds(&|term| matches(item, term)))
+            .cloned()
+            .collect())
+    }
+
     fn new_id(&mut self) -> String {
         self.next_id += 1;
         format!("demo-{}", self.next_id)
@@ -895,6 +962,141 @@ enum Step {
     Weekdays(Vec<Weekday>),
 }
 
+/// A filter query as the demo reads it: terms joined by `&` (binding
+/// tighter), `|` and `!`, grouped by parentheses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Query {
+    Term(String),
+    Not(Box<Query>),
+    And(Box<Query>, Box<Query>),
+    Or(Box<Query>, Box<Query>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Token {
+    Open,
+    Close,
+    And,
+    Or,
+    Not,
+    Term(String),
+}
+
+impl Query {
+    fn parse(query: &str) -> Result<Self, String> {
+        let tokens = tokens(query)?;
+        let mut at = 0;
+        let parsed = Self::or(&tokens, &mut at)?;
+        match tokens.get(at) {
+            None => Ok(parsed),
+            Some(_) => Err(format!("Invalid filter query: {query}")),
+        }
+    }
+
+    fn or(tokens: &[Token], at: &mut usize) -> Result<Self, String> {
+        let mut left = Self::and(tokens, at)?;
+        while tokens.get(*at) == Some(&Token::Or) {
+            *at += 1;
+            left = Self::Or(Box::new(left), Box::new(Self::and(tokens, at)?));
+        }
+        Ok(left)
+    }
+
+    fn and(tokens: &[Token], at: &mut usize) -> Result<Self, String> {
+        let mut left = Self::unary(tokens, at)?;
+        while tokens.get(*at) == Some(&Token::And) {
+            *at += 1;
+            left = Self::And(Box::new(left), Box::new(Self::unary(tokens, at)?));
+        }
+        Ok(left)
+    }
+
+    fn unary(tokens: &[Token], at: &mut usize) -> Result<Self, String> {
+        let token = tokens.get(*at).cloned();
+        *at += 1;
+        match token {
+            Some(Token::Not) => Ok(Self::Not(Box::new(Self::unary(tokens, at)?))),
+            Some(Token::Open) => {
+                let inner = Self::or(tokens, at)?;
+                if tokens.get(*at) != Some(&Token::Close) {
+                    return Err("Invalid filter query: unbalanced parentheses".to_owned());
+                }
+                *at += 1;
+                Ok(inner)
+            }
+            Some(Token::Term(term)) => Ok(Self::Term(term)),
+            _ => Err("Invalid filter query: a term is missing".to_owned()),
+        }
+    }
+
+    /// Every term of the query, in order.
+    fn terms<'q>(&'q self, into: &mut Vec<&'q str>) {
+        match self {
+            Self::Term(term) => into.push(term),
+            Self::Not(inner) => inner.terms(into),
+            Self::And(left, right) | Self::Or(left, right) => {
+                left.terms(into);
+                right.terms(into);
+            }
+        }
+    }
+
+    /// Whether the query holds when each term holds as `term` says.
+    fn holds(&self, term: &dyn Fn(&str) -> bool) -> bool {
+        match self {
+            Self::Term(name) => term(name),
+            Self::Not(inner) => !inner.holds(term),
+            Self::And(left, right) => left.holds(term) && right.holds(term),
+            Self::Or(left, right) => left.holds(term) || right.holds(term),
+        }
+    }
+}
+
+/// The tokens of `query`; a term the demo does not read is an error.
+fn tokens(query: &str) -> Result<Vec<Token>, String> {
+    let mut tokens = Vec::new();
+    let mut term = String::new();
+    let mut chars = query.chars();
+    let end_term = |term: &mut String, tokens: &mut Vec<Token>| -> Result<(), String> {
+        let word = term.trim().to_owned();
+        term.clear();
+        if word.is_empty() {
+            return Ok(());
+        }
+        let lower = word.to_lowercase();
+        let known = matches!(
+            lower.as_str(),
+            "today" | "overdue" | "no date" | "p1" | "p2" | "p3" | "p4"
+        ) || word.len() > 1 && (word.starts_with('#') || word.starts_with('@'));
+        if !known {
+            return Err(format!("Invalid filter query: {word}"));
+        }
+        tokens.push(Token::Term(word));
+        Ok(())
+    };
+    while let Some(c) = chars.next() {
+        let token = match c {
+            '(' => Token::Open,
+            ')' => Token::Close,
+            '&' => Token::And,
+            '|' => Token::Or,
+            '!' => Token::Not,
+            '\\' => {
+                term.extend(chars.next());
+                continue;
+            }
+            _ => {
+                term.push(c);
+                continue;
+            }
+        };
+        end_term(&mut term, &mut tokens)?;
+        tokens.push(token);
+    }
+    end_term(&mut term, &mut tokens)?;
+    Ok(tokens)
+}
+
 /// The weekday `word` names, as `mon` or `monday`, in any case.
 fn weekday(word: &str) -> Option<Weekday> {
     let word = word.to_lowercase();
@@ -1100,6 +1302,44 @@ fn labels() -> Vec<Value> {
             "color": "grey",
             "item_order": order,
             "is_favorite": *name == "deep-work",
+            "is_deleted": false,
+        })
+    })
+    .collect()
+}
+
+/// Three saved filters: a favourite, one whose query has a comma, and one
+/// frozen over the plan's limit.
+fn filters() -> Vec<Value> {
+    [
+        ("f-focus", "Focus", "today | overdue", 1, true, false),
+        (
+            "f-out",
+            "Calls and errands",
+            "@phone, @errand & !no date",
+            0,
+            false,
+            false,
+        ),
+        (
+            "f-home",
+            "Home priorities",
+            "#Home & (p1 | p2)",
+            2,
+            false,
+            true,
+        ),
+    ]
+    .into_iter()
+    .map(|(id, name, query, order, favourite, frozen)| {
+        json!({
+            "id": id,
+            "name": name,
+            "query": query,
+            "color": "charcoal",
+            "item_order": order,
+            "is_favorite": favourite,
+            "is_frozen": frozen,
             "is_deleted": false,
         })
     })

@@ -764,7 +764,7 @@ fn the_keys_of_features_still_to_come_change_nothing_yet() {
     send(&mut app, [key('1')]);
     let before = selected(&app);
 
-    for c in ['F', 'V', 'T'] {
+    for c in ['V', 'T'] {
         assert!(send(&mut app, [key(c)]).is_empty(), "{c}");
         assert_eq!(app.state().modals, [], "{c}");
     }

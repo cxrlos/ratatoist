@@ -206,7 +206,8 @@ impl Cells {
 /// The columns of the rows of `rows`: the priority as wide as its widest
 /// glyph and name, the project as wide as the widest project name shown.
 pub fn row_cells(state: &State, rows: &[ListRow]) -> Cells {
-    let show_project = matches!(state.screen, Screen::Today | Screen::Upcoming);
+    let show_project = matches!(state.screen, Screen::Today | Screen::Upcoming)
+        || state.shown_filter_list().is_some();
     let mut constraints = flat_constraints(state);
     if show_project {
         let project = rows
@@ -519,6 +520,7 @@ pub fn group_line(state: &State, group: &Group) -> Line<'static> {
         GroupKind::Section(name) => name.clone().unwrap_or_else(|| "No section".to_owned()),
         GroupKind::Day(day) => upcoming::day_label(*day, state.today),
         GroupKind::Project(name) => name.clone(),
+        GroupKind::Query(query) => query.clone(),
     };
     spans.push(Span::styled(name, bold));
     spans.push(Span::raw(format!(" ({})", group.count)));
