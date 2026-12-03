@@ -711,7 +711,7 @@ impl State {
                 .insert(project_id.clone(), failure.clone());
         }
         let parked_for: Vec<String> = op.tasks().into_iter().map(str::to_owned).collect();
-        if let Some(task_id) = self.revert_optimistic(op) {
+        if let Some(task_id) = self.roll_back_optimistic(op) {
             self.pending_due.remove(&task_id);
             self.rolled_back.insert(task_id, failure.clone());
         }
@@ -800,8 +800,8 @@ impl State {
         }
     }
 
-    /// Undoes `op`; the task whose row it changed, if it still has one.
-    fn revert_optimistic(&mut self, op: OptimisticOp) -> Option<String> {
+    /// Rolls back `op`; the task whose row it changed, if it still has one.
+    fn roll_back_optimistic(&mut self, op: OptimisticOp) -> Option<String> {
         match op {
             OptimisticOp::TaskAdded { temp_id } => {
                 self.store.tasks.retain(|t| t.id != temp_id);
