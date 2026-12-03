@@ -39,7 +39,7 @@ How long a task takes, in minutes or days.
 _Avoid_: estimate, length
 
 **Reminder**:
-A notification for a task: relative (minutes before its due time), absolute (at a date and time) or location (on entering or leaving a place). ratatoist shows the first two and reads the third without showing it.
+A notification for a task: relative (minutes before its due time), absolute (at a date and time) or location (on entering or leaving a place). ratatoist adds and removes the first two and shows the third read-only in the reminders list, never in the detail.
 _Avoid_: alert, alarm
 
 **Recurring task**:

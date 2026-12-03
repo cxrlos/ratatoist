@@ -36,6 +36,7 @@ pub struct SyncResponse {
     pub reminders: Option<Vec<super::model::Reminder>>,
     pub collaborator_states: Option<Vec<CollaboratorState>>,
     pub user: Option<super::model::UserInfo>,
+    pub user_plan_limits: Option<super::model::UserPlanLimits>,
     #[serde(default)]
     pub sync_status: HashMap<String, SyncCommandResult>,
     #[serde(default)]

@@ -1,6 +1,7 @@
-//! Dates typed in a prompt, read against today. English forms only.
+//! Dates and times typed in a prompt, read against today: a deadline's
+//! day and an absolute reminder's day and time. English forms only.
 
-use jiff::civil::{Date, Weekday};
+use jiff::civil::{Date, DateTime, Time, Weekday};
 
 /// The day `text` names, ignoring case and surrounding spaces:
 /// `2026-12-24`, `today`, `tomorrow`, a weekday (`fri`, `friday`: the next
@@ -33,8 +34,25 @@ pub fn parse_date(text: &str, today: Date) -> Option<Date> {
     Date::strptime("%Y-%m-%d", &text).ok()
 }
 
+/// The day and 24-hour time `text` names: one of [`parse_date`]'s forms, a
+/// space, then `14:00` or `9:30`.
+pub fn parse_date_time(text: &str, today: Date) -> Option<DateTime> {
+    let (day, time) = text.trim().rsplit_once(char::is_whitespace)?;
+    Some(parse_date(day, today)?.to_datetime(parse_time(time)?))
+}
+
+/// `14:00` or `9:30`: an hour from 0 to 23, a colon and two digits of
+/// minutes.
+fn parse_time(text: &str) -> Option<Time> {
+    let (hour, minute) = text.split_once(':')?;
+    if !digits(hour) || hour.len() > 2 || !digits(minute) || minute.len() != 2 {
+        return None;
+    }
+    Time::new(hour.parse().ok()?, minute.parse().ok()?, 0, 0).ok()
+}
+
 /// Whether `text` is one or more ASCII digits.
-fn digits(text: &str) -> bool {
+pub(super) fn digits(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())
 }
 
@@ -55,9 +73,9 @@ fn weekday(word: &str) -> Option<Weekday> {
 
 #[cfg(test)]
 mod tests {
-    use jiff::civil::date;
+    use jiff::civil::{date, datetime};
 
-    use super::parse_date;
+    use super::{parse_date, parse_date_time};
 
     /// Monday.
     const TODAY: jiff::civil::Date = date(2026, 11, 23);
@@ -103,6 +121,34 @@ mod tests {
             "Dec 24",
         ] {
             assert_eq!(parse_date(typed, TODAY), None, "{typed}");
+        }
+    }
+
+    #[test]
+    fn a_date_and_a_24_hour_time_name_a_moment() {
+        for (typed, at) in [
+            ("2026-12-03 14:00", datetime(2026, 12, 3, 14, 0, 0, 0)),
+            ("tomorrow 9:00", datetime(2026, 11, 24, 9, 0, 0, 0)),
+            ("fri 18:30", datetime(2026, 11, 27, 18, 30, 0, 0)),
+            ("today   0:05", datetime(2026, 11, 23, 0, 5, 0, 0)),
+        ] {
+            assert_eq!(parse_date_time(typed, TODAY), Some(at), "{typed}");
+        }
+    }
+
+    #[test]
+    fn a_moment_needs_a_day_and_a_valid_time() {
+        for typed in [
+            "14:00",
+            "tomorrow",
+            "tomorrow 24:00",
+            "tomorrow 9:60",
+            "tomorrow 9",
+            "tomorrow 9:0",
+            "tomorrow 9pm",
+            "soon 9:00",
+        ] {
+            assert_eq!(parse_date_time(typed, TODAY), None, "{typed}");
         }
     }
 }

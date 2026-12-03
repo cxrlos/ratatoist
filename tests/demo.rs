@@ -904,3 +904,32 @@ async fn a_move_in_the_app_lasts_and_its_answer_settles_the_subtasks() {
         assert_eq!(task.project_id, "p-reading", "{id}");
     }
 }
+
+#[tokio::test]
+async fn reminders_added_and_removed_last_for_the_session() {
+    let client = demo::client(&now());
+
+    send(
+        &client,
+        "reminder_add",
+        json!({ "item_id": "t-cake", "type": "relative", "minute_offset": 30 }),
+    )
+    .await;
+    send(&client, "reminder_delete", json!({ "id": "r-plumber" })).await;
+
+    let request = SyncRequest {
+        sync_token: "*".to_owned(),
+        resource_types: vec![],
+        commands: vec![],
+    };
+    let response = client.sync(request).await.unwrap();
+    let reminders = response.reminders.unwrap();
+    assert!(!reminders.iter().any(|r| r.id == "r-plumber"));
+    let added: Vec<_> = reminders
+        .iter()
+        .filter(|r| r.item_id == "t-cake" && r.minute_offset == Some(30))
+        .collect();
+    assert_eq!(added.len(), 1);
+    assert_eq!(added[0].kind, ReminderKind::Relative);
+    assert!(response.user_plan_limits.unwrap().current.reminders);
+}

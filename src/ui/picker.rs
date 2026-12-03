@@ -18,7 +18,7 @@ const MIN_WIDTH: usize = 34;
 /// Draws `picker` centered inside `area`'s border, each entry led by its
 /// number key, its mark in multi-select mode, and its glyph, if it has one.
 pub fn render(state: &State, picker: &Picker, frame: &mut Frame, area: Rect) {
-    let bottom = bottom_keys(state, picker.is_multi());
+    let bottom = bottom_keys(state, picker);
     render_with(
         state,
         &picker.title,
@@ -63,7 +63,10 @@ fn glyph(state: &State) -> impl Fn(&Choice) -> Option<Span<'static>> + '_ {
         | Choice::Sort(_)
         | Choice::Theme(_)
         | Choice::Label(_)
-        | Choice::Destination(Destination::Section(_)) => None,
+        | Choice::Destination(Destination::Section(_))
+        | Choice::AddReminder
+        | Choice::Reminder(_)
+        | Choice::Inert => None,
     }
 }
 
@@ -148,7 +151,11 @@ fn render_with(
                 spans.push(glyph);
                 spans.push(Span::raw(" "));
             }
-            spans.push(Span::raw(entry.label.clone()));
+            if entry.value == Choice::Inert {
+                spans.push(Span::styled(entry.label.clone(), style::muted(theme)));
+            } else {
+                spans.push(Span::raw(entry.label.clone()));
+            }
             if picker.is_current(*index) {
                 spans.push(Span::styled(" ✓", style::accent(theme)));
             }
@@ -204,13 +211,17 @@ fn render_with(
 /// The keys that select, choose and close, as
 /// ` Down/Up select  Enter choose  Esc close `, with the key that toggles an
 /// entry in a multi-select picker. Keys the filter takes as text are left
-/// out. Choosing, toggling and closing say what the bottom bar says.
-fn bottom_keys(state: &State, multi: bool) -> Line<'static> {
+/// out. Choosing, toggling and closing say what the bottom bar says,
+/// unless choosing the selected entry adds or removes something.
+fn bottom_keys(state: &State, picker: &Picker) -> Line<'static> {
     let select: (&[Action], &str) = (&[Action::ScrollDown, Action::ScrollUp], "select");
     let toggle: (&[Action], &str) = (&[Action::ToggleEntry], hint_word(Action::ToggleEntry));
-    let choose: (&[Action], &str) = (&[Action::Accept], hint_word(Action::Accept));
+    let accept = picker
+        .accept_word()
+        .unwrap_or_else(|| hint_word(Action::Accept));
+    let choose: (&[Action], &str) = (&[Action::Accept], accept);
     let close: (&[Action], &str) = (&[Action::Close], hint_word(Action::Close));
-    if multi {
+    if picker.is_multi() {
         keys_line(state, &[select, toggle, choose, close])
     } else {
         keys_line(state, &[select, choose, close])

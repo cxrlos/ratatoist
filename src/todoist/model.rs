@@ -194,6 +194,40 @@ pub enum ReminderKind {
     Other,
 }
 
+/// Todoist's `user_plan_limits`: what the user's plan allows now, and on
+/// the plan above it, which ratatoist does not read.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct UserPlanLimits {
+    #[serde(default)]
+    pub current: PlanLimits,
+}
+
+/// What the user's plan allows, of what ratatoist uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+pub struct PlanLimits {
+    /// Any time reminder. Missing reads as allowed, so a drifted answer
+    /// never hides what Todoist would take.
+    #[serde(default = "allowed")]
+    pub reminders: bool,
+    /// When `reminders` is false: a reminder at the due time, a relative
+    /// one with no offset.
+    #[serde(default)]
+    pub reminders_at_due: bool,
+}
+
+impl Default for PlanLimits {
+    fn default() -> Self {
+        Self {
+            reminders: true,
+            reminders_at_due: false,
+        }
+    }
+}
+
+fn allowed() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct Label {
     pub id: String,

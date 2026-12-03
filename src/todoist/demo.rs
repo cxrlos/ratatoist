@@ -80,6 +80,9 @@ pub fn account(now: &Zoned) -> Account {
             "items": items,
             "notes": notes,
             "reminders": reminders(&at),
+            "user_plan_limits": {
+                "current": { "plan_name": "pro", "reminders": true, "reminders_at_due": true },
+            },
         }),
         completed: json!({ "items": completed(&at) }),
     }
@@ -306,6 +309,28 @@ impl Store {
                     item["note_count"] = json!(count + 1);
                 }
                 command.temp_id.clone().map(|temp| (temp, real_id))
+            }
+            "reminder_add" => {
+                let real_id = self.new_id();
+                let mut reminder = json!({
+                    "id": real_id,
+                    "item_id": args["item_id"],
+                    "type": args["type"],
+                    "notify_uid": USER,
+                    "is_deleted": false,
+                    "is_urgent": false,
+                });
+                for field in ["minute_offset", "due"] {
+                    if !args[field].is_null() {
+                        reminder[field] = args[field].clone();
+                    }
+                }
+                self.list("reminders").push(reminder);
+                command.temp_id.clone().map(|temp| (temp, real_id))
+            }
+            "reminder_delete" => {
+                self.list("reminders").retain(|r| r["id"] != id.as_str());
+                None
             }
             _ => None,
         }

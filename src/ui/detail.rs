@@ -278,7 +278,8 @@ fn field_input(state: &State, name: &str, prompt: &Prompt, room: usize) -> [Line
 
 /// The Deadline, Duration and Reminders fields, each only when `task` has
 /// one: a reminder per row, location reminders left out. `editing`'s input
-/// takes the Deadline's place; also the line the input is on.
+/// takes the Deadline's place, or follows the reminders for a new one; also
+/// the line the input is on.
 fn plan_lines(
     state: &State,
     task: &Task,
@@ -311,9 +312,14 @@ fn plan_lines(
     let reminders = state.store.reminders_of(&task.id).filter_map(|reminder| {
         dates::format_reminder(reminder, state.today, state.now.time_zone())
     });
-    for (index, reminder) in reminders.enumerate() {
-        let name = if index == 0 { "Reminders" } else { "" };
+    let mut name = "Reminders";
+    for reminder in reminders {
         lines.extend(field(state, name, plain(reminder), width));
+        name = "";
+    }
+    if let Some(prompt) = editing.filter(|prompt| prompt.field == PromptField::Reminder) {
+        input = Some(lines.len());
+        lines.extend(field_input(state, name, prompt, room));
     }
     (lines, input)
 }

@@ -1,9 +1,9 @@
 //! The one picker every choice uses: priority, sort, list filter, project,
-//! theme, a task's labels and where to move it. A filterable list to
-//! choose one entry from, or in multi-select mode to mark any number of
-//! entries in: typing narrows it, the selection moves through what is
-//! left, and the first nine entries left can be picked (or toggled) by
-//! number.
+//! theme, a task's labels, where to move it and a task's reminders. A
+//! filterable list to choose one entry from, or in multi-select mode to
+//! mark any number of entries in: typing narrows it, the selection moves
+//! through what is left, and the first nine entries left can be picked (or
+//! toggled) by number.
 
 use std::collections::BTreeSet;
 
@@ -50,6 +50,13 @@ pub enum Choice {
     Label(String),
     /// Where to move a task.
     Destination(Destination),
+    /// Opens the prompt that adds a reminder.
+    AddReminder,
+    /// A time reminder, by id; choosing it removes it.
+    Reminder(String),
+    /// A row that shows something and does nothing when chosen, drawn
+    /// muted: a location reminder, or why no reminder can be added.
+    Inert,
 }
 
 /// One choice: what the list shows and filters on, and what it stands for.
@@ -237,6 +244,16 @@ impl Picker {
         self.visible().get(position).map(|(_, entry)| &entry.value)
     }
 
+    /// What choosing the selected entry does, where that is not just
+    /// choosing it: `add` or `remove` in the reminders picker.
+    pub fn accept_word(&self) -> Option<&'static str> {
+        match self.selected()? {
+            Choice::AddReminder => Some("add"),
+            Choice::Reminder(_) => Some("remove"),
+            _ => None,
+        }
+    }
+
     /// The value of the `n`th visible entry, counting from 1.
     pub fn nth(&self, n: usize) -> Option<&Choice> {
         let index = n.checked_sub(1)?;
@@ -309,7 +326,10 @@ pub fn open_picker(state: &mut State, kind: PickerKind) {
             return;
         }
         PickerKind::Move => move_task::entries(state),
-        PickerKind::Reminders => return,
+        PickerKind::Reminders => {
+            let (title, entries) = super::reminders::entries(state);
+            (title, entries, None)
+        }
     };
     state
         .modals

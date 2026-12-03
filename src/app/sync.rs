@@ -10,7 +10,7 @@ use super::state::{Pane, State, SyncHealth};
 use super::store::{Store, Table};
 use super::view::{cycles, parents};
 use super::{Effect, Modal};
-use crate::todoist::model::{Folder, Project, Task, UserInfo};
+use crate::todoist::model::{Folder, Project, Reminder, Task, UserInfo};
 use crate::todoist::sync::{SyncCommand, SyncCommandResult, SyncRequest, SyncResponse};
 use crate::todoist::{ClientError, CompletedQuery};
 
@@ -39,6 +39,12 @@ pub enum OptimisticOp {
         task_id: String,
         before: Vec<Task>,
     },
+    ReminderAdded {
+        temp_id: String,
+    },
+    ReminderDeleted {
+        before: Box<Reminder>,
+    },
 }
 
 impl OptimisticOp {
@@ -50,7 +56,10 @@ impl OptimisticOp {
             OptimisticOp::TasksMoved { before, .. } => {
                 before.iter().map(|task| task.id.as_str()).collect()
             }
-            OptimisticOp::CommentAdded { .. } | OptimisticOp::ProjectUpdated { .. } => Vec::new(),
+            OptimisticOp::CommentAdded { .. }
+            | OptimisticOp::ProjectUpdated { .. }
+            | OptimisticOp::ReminderAdded { .. }
+            | OptimisticOp::ReminderDeleted { .. } => Vec::new(),
         }
     }
 
@@ -78,7 +87,7 @@ impl OptimisticOp {
 }
 
 /// What a full sync reads: at startup and on a forced re-sync.
-const FULL_SYNC_RESOURCES: [&str; 10] = [
+const FULL_SYNC_RESOURCES: [&str; 11] = [
     "items",
     "projects",
     "sections",
@@ -89,6 +98,7 @@ const FULL_SYNC_RESOURCES: [&str; 10] = [
     "folders",
     "reminders",
     "user",
+    "user_plan_limits",
 ];
 
 /// What an incremental sync reads.
@@ -695,14 +705,20 @@ impl State {
             "item_delete" => "delete",
             "item_move" => "move",
             "note_add" => "comment on",
+            "reminder_add" => "add a reminder to",
+            "reminder_delete" => "remove a reminder from",
             other => return other.replace('_', " "),
+        };
+        let task_id = match op {
+            Some(OptimisticOp::ReminderDeleted { before }) => Some(before.item_id.as_str()),
+            _ => command_task(command),
         };
         let content = match op {
             Some(OptimisticOp::TaskUpdated { before, .. }) => Some(before.content.clone()),
             Some(OptimisticOp::TasksMoved { before, .. }) => {
                 before.first().map(|task| task.content.clone())
             }
-            _ => command_task(command)
+            _ => task_id
                 .and_then(|id| self.store.tasks.by_id(id))
                 .map(|t| t.content.clone()),
         };
@@ -753,9 +769,13 @@ impl State {
                     }
                 }
                 OptimisticOp::CommentAdded { task_id, .. } => rename(task_id),
-                OptimisticOp::TaskAdded { .. } | OptimisticOp::ProjectUpdated { .. } => {}
+                OptimisticOp::ReminderDeleted { before } => rename(&mut before.item_id),
+                OptimisticOp::TaskAdded { .. }
+                | OptimisticOp::ProjectUpdated { .. }
+                | OptimisticOp::ReminderAdded { .. } => {}
             }
         }
+        self.map_reminder_ids(temp_id, real_id);
         rekey(&mut self.pending_due, temp_id, real_id);
         rekey(&mut self.rolled_back, temp_id, real_id);
         rekey(&mut self.store.comments_by_task, temp_id, real_id);
@@ -765,6 +785,31 @@ impl State {
             }
             if c.item_id.as_deref() == Some(temp_id) {
                 c.item_id = Some(real_id.to_string());
+            }
+        }
+    }
+
+    /// Gives the reminder under `temp_id` its real id, as for a task, and
+    /// moves the reminders of a task added under `temp_id` to its real id.
+    fn map_reminder_ids(&mut self, temp_id: &str, real_id: &str) {
+        let reminders = &mut self.store.reminders;
+        if reminders.by_id(temp_id).is_some() {
+            if reminders.by_id(real_id).is_some() {
+                reminders.retain(|reminder| reminder.id != temp_id);
+            } else {
+                reminders.rekey(temp_id, real_id, |reminder, id| {
+                    id.clone_into(&mut reminder.id)
+                });
+            }
+        }
+        let on_task: Vec<String> = reminders
+            .iter()
+            .filter(|reminder| reminder.item_id == temp_id)
+            .map(|reminder| reminder.id.clone())
+            .collect();
+        for id in on_task {
+            if let Some(reminder) = reminders.by_id_mut(&id) {
+                real_id.clone_into(&mut reminder.item_id);
             }
         }
     }
@@ -803,6 +848,16 @@ impl State {
                 }
                 self.sort_projects();
                 None
+            }
+            OptimisticOp::ReminderAdded { temp_id } => self
+                .store
+                .reminders
+                .remove(&temp_id)
+                .map(|reminder| reminder.item_id),
+            OptimisticOp::ReminderDeleted { before } => {
+                let task_id = before.item_id.clone();
+                self.store.reminders.upsert(*before);
+                Some(task_id)
             }
         }
     }
@@ -1041,6 +1096,15 @@ mod tests {
 
         assert!(reads(full_sync_request().resource_types));
         assert!(reads(incremental_sync_request("token").resource_types));
+    }
+
+    #[test]
+    fn only_the_full_and_startup_syncs_read_the_plan_limits() {
+        let reads = |types: Vec<String>| types.iter().any(|t| t == "user_plan_limits");
+
+        assert!(reads(full_sync_request().resource_types));
+        assert!(reads(super::startup_sync_request("token").resource_types));
+        assert!(!reads(incremental_sync_request("token").resource_types));
     }
 
     #[test]

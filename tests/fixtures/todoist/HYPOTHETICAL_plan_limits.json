@@ -1,0 +1,38 @@
+{
+  "full_sync": true,
+  "sync_token": "HYPOTHETICAL-plan-limits",
+  "user_plan_limits": {
+    "current": {
+      "plan_name": "free",
+      "activity_log": false,
+      "automatic_backups": false,
+      "calendar_feeds": false,
+      "comments": false,
+      "durations": false,
+      "email_forwarding": false,
+      "filters": false,
+      "labels": true,
+      "max_collaborators": 5,
+      "max_filters": 3,
+      "max_labels": 500,
+      "max_projects": 5,
+      "max_reminders_location": 0,
+      "max_reminders_time": 700,
+      "max_sections": 20,
+      "max_tasks": 300,
+      "reminders": false,
+      "reminders_at_due": true,
+      "templates": true,
+      "uploads": false,
+      "weekly_trends": false
+    },
+    "next": {
+      "plan_name": "pro",
+      "activity_log": true,
+      "max_reminders_location": 300,
+      "max_reminders_time": 700,
+      "reminders": true,
+      "reminders_at_due": true
+    }
+  }
+}

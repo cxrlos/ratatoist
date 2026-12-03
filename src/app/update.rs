@@ -692,6 +692,9 @@ impl State {
 
     /// Closes the picker on top and applies `choice`.
     fn choose(&mut self, choice: Choice, effects: &mut Vec<Effect>) -> bool {
+        if choice == Choice::Inert {
+            return false;
+        }
         self.modals.pop();
         match choice {
             Choice::Priority(priority) => {
@@ -727,6 +730,13 @@ impl State {
                     self.theme_idx = index;
                 }
             }
+            Choice::AddReminder => {
+                reminders::open_add(self);
+            }
+            Choice::Reminder(id) => {
+                reminders::remove(self, &id, effects);
+            }
+            Choice::Inert => {}
         }
         true
     }
@@ -1039,6 +1049,15 @@ impl State {
                     return;
                 }
             },
+            PromptField::Reminder => {
+                let task_id = prompt.task_id.clone();
+                if let Err(reason) = reminders::add(self, &task_id, &text, effects) {
+                    if let Some(Modal::Prompt(prompt)) = self.modals.last_mut() {
+                        prompt.error = Some(reason);
+                    }
+                    return;
+                }
+            }
             _ => self.submit_field_edit(field, text, effects),
         }
         self.cancel_input();
@@ -1236,7 +1255,7 @@ impl State {
                 }
                 serde_json::json!({ "id": task_id, "deadline": sent })
             }
-            PromptField::Comment => return,
+            PromptField::Comment | PromptField::Reminder => return,
         };
 
         let command = SyncCommand {
