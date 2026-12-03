@@ -1,5 +1,6 @@
 //! A picker: the filter typed so far, the entries it leaves with the number
-//! that picks each of the first nine, and the keys that choose and close.
+//! that picks (or in multi-select mode toggles) each of the first nine,
+//! and the keys that choose and close.
 
 use ratatui::Frame;
 use ratatui::layout::{Margin, Rect};
@@ -15,9 +16,9 @@ use crate::keys::{self, Context};
 const MIN_WIDTH: usize = 34;
 
 /// Draws `picker` centered inside `area`'s border, each entry led by its
-/// number key and its glyph, if it has one.
+/// number key, its mark in multi-select mode, and its glyph, if it has one.
 pub fn render(state: &State, picker: &Picker, frame: &mut Frame, area: Rect) {
-    let bottom = bottom_keys(state);
+    let bottom = bottom_keys(state, picker.is_multi());
     render_with(
         state,
         &picker.title,
@@ -58,7 +59,7 @@ fn glyph(state: &State) -> impl Fn(&Choice) -> Option<Span<'static>> + '_ {
                 };
                 Span::styled(icon, theme.project_dot(&project.color))
             }),
-        Choice::Filter(_) | Choice::Sort(_) | Choice::Theme(_) => None,
+        Choice::Filter(_) | Choice::Sort(_) | Choice::Theme(_) | Choice::Label(_) => None,
     }
 }
 
@@ -113,6 +114,14 @@ fn render_with(
                 format!("{key:<key_width$} "),
                 style::accent(theme),
             )];
+            if picker.is_multi() {
+                let mark = if picker.is_marked(*index) {
+                    "[x] "
+                } else {
+                    "[ ] "
+                };
+                spans.push(Span::styled(mark, style::accent(theme)));
+            }
             if let Some(glyph) = glyph(&entry.value) {
                 spans.push(glyph);
                 spans.push(Span::raw(" "));
@@ -171,13 +180,19 @@ fn render_with(
 }
 
 /// The keys that select, choose and close, as
-/// ` Down/Up select  Enter choose  Esc close `. Keys the filter takes as
-/// text are left out. Choosing and closing say what the bottom bar says.
-fn bottom_keys(state: &State) -> Line<'static> {
+/// ` Down/Up select  Enter choose  Esc close `, with the key that toggles an
+/// entry in a multi-select picker. Keys the filter takes as text are left
+/// out. Choosing, toggling and closing say what the bottom bar says.
+fn bottom_keys(state: &State, multi: bool) -> Line<'static> {
     let select: (&[Action], &str) = (&[Action::ScrollDown, Action::ScrollUp], "select");
+    let toggle: (&[Action], &str) = (&[Action::ToggleEntry], hint_word(Action::ToggleEntry));
     let choose: (&[Action], &str) = (&[Action::Accept], hint_word(Action::Accept));
     let close: (&[Action], &str) = (&[Action::Close], hint_word(Action::Close));
-    keys_line(state, &[select, choose, close])
+    if multi {
+        keys_line(state, &[select, toggle, choose, close])
+    } else {
+        keys_line(state, &[select, choose, close])
+    }
 }
 
 /// The word the bottom bar says after `action`'s key.

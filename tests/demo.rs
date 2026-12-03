@@ -811,3 +811,19 @@ async fn an_added_task_goes_after_the_tasks_already_in_its_project() {
         .unwrap();
     assert!(added.child_order > last);
 }
+
+#[tokio::test]
+async fn a_labels_edit_replaces_the_task_s_labels() {
+    let client = demo::client(&now());
+
+    send(
+        &client,
+        "item_update",
+        json!({ "id": "t-bulb", "labels": ["errand", "deep-work"] }),
+    )
+    .await;
+
+    let items = full_sync(&client).await;
+    let task = items.iter().find(|t| t.id == "t-bulb").unwrap();
+    assert_eq!(task.labels, ["errand", "deep-work"]);
+}

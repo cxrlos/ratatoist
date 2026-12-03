@@ -654,6 +654,9 @@ impl State {
                 effects.append(&mut update.effects);
                 update.redraw
             }
+            Some(Modal::Picker(picker)) if picker.is_multi() => {
+                picker::accept_marked(self, effects)
+            }
             Some(Modal::Picker(picker)) => match picker.selected().cloned() {
                 Some(choice) => self.choose(choice, effects),
                 None => false,
@@ -670,8 +673,14 @@ impl State {
     }
 
     /// Chooses entry `n` of the picker on top, counting from 1 among the
-    /// entries its filter leaves.
+    /// entries its filter leaves, or marks or unmarks it in a multi-select
+    /// picker.
     fn pick_number(&mut self, n: u8, effects: &mut Vec<Effect>) -> bool {
+        if let Some(Modal::Picker(picker)) = self.modals.last_mut()
+            && picker.is_multi()
+        {
+            return picker.toggle_nth(usize::from(n));
+        }
         match self.top_modal() {
             Some(Modal::Picker(picker)) => match picker.nth(usize::from(n)).cloned() {
                 Some(choice) => self.choose(choice, effects),
@@ -706,6 +715,8 @@ impl State {
                     form.project_id = project_id;
                 }
             }
+            // A multi-select picker marks labels; Enter applies them all.
+            Choice::Label(_) => {}
             Choice::Theme(index) => {
                 if let Some(theme) = self.themes.get(index) {
                     self.notice = Some(format!("{} is the theme", theme.name));
@@ -1225,7 +1236,7 @@ impl State {
 
     /// The task the closing prompt or priority picker opened on, as it is
     /// now; `None` once it is gone.
-    fn edit_target(&mut self) -> Option<Task> {
+    pub(crate) fn edit_target(&mut self) -> Option<Task> {
         let id = self.edit_task.take()?;
         self.store.tasks.by_id(&id).cloned()
     }

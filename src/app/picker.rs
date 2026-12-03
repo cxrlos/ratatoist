@@ -1,11 +1,16 @@
-//! The one picker every choice uses: priority, sort, list filter, project
-//! and theme. A filterable list to choose one entry from: typing narrows
-//! it, the selection moves through what is left, and the first nine
-//! entries left can be picked by number.
+//! The one picker every choice uses: priority, sort, list filter, project,
+//! theme and a task's labels. A filterable list to
+//! choose one entry from, or in multi-select mode to mark any number of
+//! entries in: typing narrows it, the selection moves through what is
+//! left, and the first nine entries left can be picked (or toggled) by
+//! number.
+
+use std::collections::BTreeSet;
 
 use super::modal::Modal;
 use super::state::{ListFilter, Sort, State};
 use super::task_form::FormField;
+use super::{Effect, task_labels};
 use crate::todoist::model::Priority;
 
 /// What a picker chooses.
@@ -40,6 +45,8 @@ pub enum Choice {
     Project(String),
     /// A loaded theme, by its index in [`State::themes`].
     Theme(usize),
+    /// A label, by name.
+    Label(String),
 }
 
 /// One choice: what the list shows and filters on, and what it stands for.
@@ -63,6 +70,9 @@ pub struct Picker {
     selected: usize,
     /// The entry that holds the value in force now, marked in the list.
     current: Option<usize>,
+    /// The indices of the marked entries in multi-select mode, `None` in
+    /// single-select mode.
+    marked: Option<BTreeSet<usize>>,
 }
 
 impl Picker {
@@ -81,15 +91,83 @@ impl Picker {
             query: String::new(),
             selected: current.unwrap_or(0),
             current,
+            marked: None,
         }
     }
 
-    /// What the user typed. The text-entry hook edits it in place.
-    /// Whether it marks several entries instead of choosing one.
-    pub fn is_multi(&self) -> bool {
-        self.kind == PickerKind::Labels
+    /// A multi-select picker over `entries` with the entries at `marked`
+    /// marked and the first entry selected.
+    pub fn multi(
+        kind: PickerKind,
+        title: String,
+        entries: Vec<Entry>,
+        marked: impl IntoIterator<Item = usize>,
+    ) -> Self {
+        let count = entries.len();
+        Self {
+            marked: Some(marked.into_iter().filter(|&index| index < count).collect()),
+            ..Self::new(kind, title, entries, None)
+        }
     }
 
+    /// Whether entries are marked and confirmed together rather than chosen
+    /// one at a time.
+    pub fn is_multi(&self) -> bool {
+        self.marked.is_some()
+    }
+
+    /// Whether `index` among all entries is marked.
+    pub fn is_marked(&self, index: usize) -> bool {
+        self.marked.as_ref().is_some_and(|set| set.contains(&index))
+    }
+
+    /// The values of the marked entries, in entry order.
+    pub fn marked(&self) -> Vec<&Choice> {
+        self.entries
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| self.is_marked(*index))
+            .map(|(_, entry)| &entry.value)
+            .collect()
+    }
+
+    /// Marks or unmarks the selected entry. Returns whether it did, which a
+    /// single-select picker never does.
+    pub fn toggle_selected(&mut self) -> bool {
+        let Some(position) = self.selected_position() else {
+            return false;
+        };
+        let index = self.visible()[position].0;
+        self.toggle(index)
+    }
+
+    /// Marks or unmarks the `n`th visible entry, counting from 1, and
+    /// selects it.
+    pub fn toggle_nth(&mut self, n: usize) -> bool {
+        let Some(index) = n
+            .checked_sub(1)
+            .and_then(|position| self.visible().get(position).map(|(index, _)| *index))
+        else {
+            return false;
+        };
+        let toggled = self.toggle(index);
+        if toggled {
+            self.selected = index;
+        }
+        toggled
+    }
+
+    fn toggle(&mut self, index: usize) -> bool {
+        let Some(set) = &mut self.marked else {
+            return false;
+        };
+        if !set.remove(&index) {
+            set.insert(index);
+        }
+        true
+    }
+
+    /// What the user typed. The text-entry hook edits it in place.
     pub fn query(&self) -> &str {
         &self.query
     }
@@ -220,7 +298,14 @@ pub fn open_picker(state: &mut State, kind: PickerKind) {
             let current = (state.theme_idx < entries.len()).then_some(state.theme_idx);
             ("Theme".to_owned(), entries, current)
         }
-        PickerKind::Labels | PickerKind::Move | PickerKind::Reminders => return,
+        PickerKind::Labels => {
+            let (title, entries, marked) = task_labels::entries(state);
+            state
+                .modals
+                .push(Modal::Picker(Picker::multi(kind, title, entries, marked)));
+            return;
+        }
+        PickerKind::Move | PickerKind::Reminders => return,
     };
     state
         .modals
@@ -228,17 +313,42 @@ pub fn open_picker(state: &mut State, kind: PickerKind) {
 }
 
 /// Whether the picker on top marks several entries and has one highlighted.
-pub fn can_toggle_entry(_state: &State) -> bool {
-    false
+pub fn can_toggle_entry(state: &State) -> bool {
+    matches!(
+        state.top_modal(),
+        Some(Modal::Picker(picker)) if picker.is_multi() && picker.selected().is_some()
+    )
 }
 
 /// Marks or unmarks the highlighted entry of the multi-select picker on
 /// top; whether the screen changed.
-pub(crate) fn toggle_entry(_state: &mut State) -> bool {
-    false
+pub(crate) fn toggle_entry(state: &mut State) -> bool {
+    match state.modals.last_mut() {
+        Some(Modal::Picker(picker)) => picker.toggle_selected(),
+        _ => false,
+    }
 }
 
-fn entry(label: &str, value: Choice) -> Entry {
+/// Closes the multi-select picker on top and applies what it marks.
+pub(crate) fn accept_marked(state: &mut State, effects: &mut Vec<Effect>) -> bool {
+    let Some(Modal::Picker(picker)) = state.modals.pop() else {
+        return false;
+    };
+    if picker.kind == PickerKind::Labels {
+        let names = picker
+            .marked()
+            .into_iter()
+            .filter_map(|choice| match choice {
+                Choice::Label(name) => Some(name.clone()),
+                _ => None,
+            })
+            .collect();
+        task_labels::apply(state, names, effects);
+    }
+    true
+}
+
+pub(crate) fn entry(label: &str, value: Choice) -> Entry {
     Entry {
         label: label.to_owned(),
         value,
@@ -350,5 +460,57 @@ mod tests {
         assert!(list.select_by(1));
         assert!(!list.select_by(1));
         assert_eq!(list.selected(), Some(&Choice::Theme(1)));
+    }
+
+    fn multi(labels: &[&str], marked: &[usize]) -> Picker {
+        let entries = labels
+            .iter()
+            .enumerate()
+            .map(|(value, label)| Entry {
+                label: (*label).to_owned(),
+                value: Choice::Theme(value),
+            })
+            .collect();
+        Picker::multi(
+            PickerKind::Labels,
+            String::new(),
+            entries,
+            marked.iter().copied(),
+        )
+    }
+
+    #[test]
+    fn a_multi_select_picker_starts_with_its_entries_marked_and_the_first_selected() {
+        let list = multi(&["errand", "phone", "quick"], &[1, 7]);
+
+        assert!(list.is_multi());
+        assert!(!picker(&["a"], None).is_multi());
+        assert!(list.is_marked(1));
+        assert!(!list.is_marked(0));
+        assert_eq!(list.marked(), [&Choice::Theme(1)]);
+        assert_eq!(list.selected(), Some(&Choice::Theme(0)));
+    }
+
+    #[test]
+    fn toggling_the_selected_entry_marks_and_unmarks_it() {
+        let mut list = multi(&["errand", "phone"], &[]);
+
+        assert!(list.toggle_selected());
+        assert_eq!(list.marked(), [&Choice::Theme(0)]);
+        assert!(list.toggle_selected());
+        assert!(list.marked().is_empty());
+        assert!(!picker(&["a"], None).toggle_selected());
+    }
+
+    #[test]
+    fn a_number_toggles_among_the_entries_the_filter_leaves_and_selects_it() {
+        let mut list = multi(&["errand", "phone", "deep-work"], &[]);
+        list.query_mut().push('e');
+
+        assert!(list.toggle_nth(2));
+        assert_eq!(list.marked(), [&Choice::Theme(1)]);
+        assert_eq!(list.selected(), Some(&Choice::Theme(1)));
+        assert!(!list.toggle_nth(4));
+        assert!(!list.toggle_nth(0));
     }
 }
