@@ -1,0 +1,28 @@
+---
+source: tests/settings.rs
+expression: app.backend()
+---
+" [1] │ [2] Today │ [3] │ [4] │ [5]                       polling, synced 0s ago "
+"┌ Settings ────────────────────────────────────────────────────────────────────┐"
+"│ The demo account reads no config.toml: these are the defaults                │"
+"│                                                                              │"
+"│ [ui]                                                                         │"
+"│   icons                  unicode                                    default  │"
+"│   wide-layout-columns    120                                        default  │"
+"│                                                                              │"
+"│ [theme]                                                                      │"
+"│   name                   terminal                                   default  │"
+"│                                                                              │"
+"│ [keys]                                                                       │"
+"│   preset                 vim                                        default  │"
+"│   overrides              0 changes                                  default  │"
+"│                                                                              │"
+"│ [sync]                                                                       │"
+"│   idle-timeout           300 s                                      default  │"
+"│                                                                              │"
+"│ [updates]                                                                    │"
+"│   check                  true                                       default  │"
+"└ j/k scroll  Esc close ───────────────────────────────────────────────────────┘"
+" Move │ j/k move                                                                "
+" Do   │ Esc close │ e edit                                                      "
+"                                                                                "
