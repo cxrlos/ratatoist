@@ -17,13 +17,13 @@ pub enum Modal {
     WhichKey { prefix: Vec<Key> },
     /// Find an action, a loaded task or a project by typing.
     Palette(Palette),
-    /// Choose one value from a list.
+    /// Choose one value from a list, or mark several in multi-select mode.
     Picker(Picker),
     /// A question to answer before unsent changes are discarded.
     Confirm(Confirm),
     /// The messages log, newest first, scrolled down by `scroll` rows.
     Messages { scroll: u16 },
-    /// The one-line prompt for a comment or a field of a task.
+    /// The one-line prompt for a field of a task or a new reminder.
     Prompt(Prompt),
     /// The search over the loaded tasks.
     Search(Search),

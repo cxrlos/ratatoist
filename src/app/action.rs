@@ -75,7 +75,7 @@ pub enum Action {
     LoadOlderCompleted,
     /// Move the focused task's due date to `RescheduleTo`.
     Reschedule(RescheduleTo),
-    /// Move every overdue open task to today, in one flush.
+    /// Move every overdue open task to today, in flushes of at most 100.
     PostponeOverdue,
     /// Move the focused task to another project or section.
     MoveTask,

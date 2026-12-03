@@ -23,8 +23,8 @@ pub enum Writing {
     },
 }
 
-/// Opens the editor, empty, for a new comment on the focused task; whether
-/// a task was focused.
+/// Opens the editor, empty, for a new comment on the focused task. Never
+/// asks for a redraw: the editor hands the screen back whole.
 pub(super) fn comment(state: &State, effects: &mut Vec<Effect>) -> bool {
     let Some(task) = state.selected_task() else {
         return false;
@@ -39,8 +39,8 @@ pub(super) fn comment(state: &State, effects: &mut Vec<Effect>) -> bool {
     false
 }
 
-/// Opens the editor on the focused task's description; whether a task was
-/// focused.
+/// Opens the editor on the focused task's description. Never asks for a
+/// redraw: the editor hands the screen back whole.
 pub(super) fn describe(state: &State, effects: &mut Vec<Effect>) -> bool {
     let Some(task) = state.selected_task() else {
         return false;

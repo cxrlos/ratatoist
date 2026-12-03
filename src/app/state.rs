@@ -73,8 +73,9 @@ pub struct State {
     pub modals: Vec<Modal>,
     /// The text of the open prompt or quick-add line.
     pub input: TextField,
-    /// The task the open prompt or priority picker writes to, taken when it
-    /// opened, so a sync that reorders the list cannot retarget it.
+    /// The task the open prompt, or the priority, labels, move or reminders
+    /// picker, writes to, taken when it opened, so a sync that reorders the
+    /// list cannot retarget it.
     pub edit_task: Option<String>,
     /// The tasks whose subtasks are folded away.
     pub collapsed: Stamped<HashSet<String>>,
