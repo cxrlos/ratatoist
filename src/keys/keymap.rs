@@ -242,8 +242,8 @@ mod tests {
         let resolve = |kind| keymap.resolve(&[Context::Overlay], Some(kind), &tab);
 
         assert_eq!(
-            resolve(OverlayKind::Form),
-            Resolution::Action(Action::NextField)
+            resolve(OverlayKind::QuickAdd),
+            Resolution::Action(Action::AcceptCompletion)
         );
         assert_eq!(
             resolve(OverlayKind::MultiList),

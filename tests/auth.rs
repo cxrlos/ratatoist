@@ -136,6 +136,10 @@ impl TodoistClient for StubClient {
         Err(ClientError::Other("not used".to_owned()))
     }
 
+    async fn quick_add(&self, _: &str) -> Result<Task, ClientError> {
+        Err(ClientError::Other("not used".to_owned()))
+    }
+
     fn live_events(&self, _: &str) -> impl Stream<Item = LiveMessage> + Send + 'static {
         futures_util::stream::empty()
     }

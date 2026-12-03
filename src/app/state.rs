@@ -70,8 +70,7 @@ pub struct State {
     /// Overlays, drawn bottom to top; the top one takes keys. A
     /// [`Modal::WhichKey`] on top holds the chord typed so far.
     pub modals: Vec<Modal>,
-    /// The text of the open prompt, or of the add-task form's active text
-    /// field.
+    /// The text of the open prompt or quick-add line.
     pub input: TextField,
     /// The task the open prompt or priority picker writes to, taken when it
     /// opened, so a sync that reorders the list cannot retarget it.

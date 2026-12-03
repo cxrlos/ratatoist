@@ -578,104 +578,6 @@ fn a_rejected_write_rolls_back_with_the_validation_kind() {
 }
 
 #[test]
-fn a_new_task_s_temp_id_is_a_version_4_uuid() {
-    let mut app = app();
-    send(&mut app, [key('1'), key('a')]);
-    send(&mut app, "Pay rent".chars().map(key));
-    let command = single_command(&send(&mut app, [press(KeyCode::Enter)]));
-
-    let temp_id = command.temp_id.unwrap();
-    assert_eq!(temp_id.len(), 36);
-    assert_eq!(&temp_id[14..15], "4");
-    assert!(matches!(&temp_id[19..20], "8" | "9" | "a" | "b"));
-    assert_ne!(temp_id, command.uuid);
-}
-
-#[test]
-fn a_sync_that_brought_the_new_task_first_leaves_one_copy() {
-    let mut app = app();
-    send(&mut app, [key('1'), key('a')]);
-    send(&mut app, "Pay rent".chars().map(key));
-    let command = single_command(&send(&mut app, [press(KeyCode::Enter)]));
-    let temp_id = command.temp_id.clone().unwrap();
-    app.handle(Event::Synced(Ok(delta(
-        r#"{"full_sync":false,"sync_token":"fixture-token-2",
-            "items":[{"id":"t-rent","content":"Pay rent","checked":false,"priority":1,
-              "project_id":"p-inbox","child_order":9}]}"#,
-    ))))
-    .unwrap();
-
-    let confirmation = format!(
-        r#"{{"full_sync":false,"sync_token":"fixture-token-3",
-            "sync_status":{{"{}":"ok"}},"temp_id_mapping":{{"{temp_id}":"t-rent"}}}}"#,
-        command.uuid
-    );
-    app.handle(Event::CommandsSent {
-        uuids: vec![command.uuid],
-        result: Ok(delta(&confirmation)),
-    })
-    .unwrap();
-
-    let copies = app
-        .state()
-        .store
-        .tasks
-        .iter()
-        .filter(|t| t.content == "Pay rent")
-        .count();
-    assert_eq!(copies, 1);
-}
-
-#[test]
-fn a_confirmed_command_maps_the_temp_id_of_a_new_task() {
-    let mut app = app();
-    send(&mut app, [key('1'), key('a')]);
-    send(&mut app, "Pay rent".chars().map(key));
-    let command = single_command(&send(&mut app, [press(KeyCode::Enter)]));
-    assert_eq!(command.r#type, "item_add");
-    assert_eq!(command.args["content"], "Pay rent");
-    assert_eq!(command.args["project_id"], "p-inbox");
-    let temp_id = command.temp_id.clone().unwrap();
-    assert!(shows(&app, "Pay rent"));
-
-    let confirmation = format!(
-        r#"{{"full_sync":false,"sync_token":"fixture-token-2",
-            "sync_status":{{"{}":"ok"}},"temp_id_mapping":{{"{temp_id}":"t-rent"}}}}"#,
-        command.uuid
-    );
-    app.handle(Event::CommandsSent {
-        uuids: vec![command.uuid.clone()],
-        result: Ok(delta(&confirmation)),
-    })
-    .unwrap();
-
-    assert_eq!(task(&app, "t-rent").content, "Pay rent");
-    assert!(!app.state().is_pending(&command.uuid));
-}
-
-#[test]
-fn a_failed_add_removes_the_optimistic_task() {
-    let mut app = app();
-    send(&mut app, [key('1'), key('a')]);
-    send(&mut app, "Pay rent".chars().map(key));
-    let command = single_command(&send(&mut app, [press(KeyCode::Enter)]));
-
-    app.handle(Event::CommandsSent {
-        uuids: vec![command.uuid],
-        result: Err(ClientError::Network("offline".to_owned())),
-    })
-    .unwrap();
-
-    assert!(
-        app.state()
-            .store
-            .tasks
-            .iter()
-            .all(|t| t.content != "Pay rent")
-    );
-}
-
-#[test]
 fn setting_a_priority_sends_one_item_update() {
     let mut app = app();
     send(&mut app, [key('1'), key('p')]);
@@ -1307,63 +1209,29 @@ fn a_later_failed_sync_before_any_success_is_only_logged() {
     assert!(!shows(&app, "Could not load your tasks"));
 }
 
-/// Adds "Pay rent" to the Inbox and focuses it; the add's command.
-fn add_pay_rent(app: &mut App<TestBackend>) -> SyncCommand {
+/// Quick-adds "Pay rent" to the Inbox; the request's id.
+fn add_pay_rent(app: &mut App<TestBackend>) -> String {
     send(app, [key('1'), key('a')]);
     send(app, "Pay rent".chars().map(key));
-    let add = single_command(&send(app, [press(KeyCode::Enter)]));
-    send(app, [key('g'), key('g')]);
-    for _ in 0..20 {
-        if app.state().selected_task().map(|t| t.content.as_str()) == Some("Pay rent") {
-            return add;
-        }
-        send(app, [key('j')]);
+    let effects = send(app, [press(KeyCode::Enter)]);
+    effects
+        .into_iter()
+        .find_map(|effect| match effect {
+            Effect::QuickAdd { request, .. } => Some(request),
+            _ => None,
+        })
+        .unwrap()
+}
+
+/// Todoist's answer to quick add `request`: the task `t-rent`.
+fn add_answered(request: &str) -> Event {
+    let task =
+        serde_json::from_str(r#"{"id":"t-rent","content":"Pay rent","project_id":"p-inbox"}"#)
+            .unwrap();
+    Event::QuickAdded {
+        request: request.to_owned(),
+        result: Ok(Box::new(task)),
     }
-    panic!("the new task is not in the list");
-}
-
-/// Todoist's answer to `add`, mapping its temp id to `t-rent`.
-fn add_answered(add: &SyncCommand) -> Event {
-    let temp_id = add.temp_id.clone().unwrap();
-    let answer = format!(
-        r#"{{"full_sync":false,"sync_token":"fixture-token-2",
-            "sync_status":{{"{}":"ok"}},"temp_id_mapping":{{"{temp_id}":"t-rent"}}}}"#,
-        add.uuid
-    );
-    Event::CommandsSent {
-        uuids: vec![add.uuid.clone()],
-        result: Ok(delta(&answer)),
-    }
-}
-
-#[test]
-fn a_prompt_opened_while_a_new_task_s_add_is_in_flight_writes_to_its_real_id() {
-    let mut app = app();
-    let add = add_pay_rent(&mut app);
-    send(&mut app, [key('e')]);
-    send(&mut app, " today".chars().map(key));
-
-    send(&mut app, [add_answered(&add)]);
-    let edit = single_command(&send(&mut app, [press(KeyCode::Enter)]));
-
-    assert_eq!(edit.r#type, "item_update");
-    assert_eq!(edit.args["id"], "t-rent");
-    assert_eq!(edit.args["content"], "Pay rent today");
-    assert_eq!(task(&app, "t-rent").content, "Pay rent today");
-}
-
-#[test]
-fn a_description_written_while_a_new_task_s_add_is_in_flight_lands_on_its_real_id() {
-    let mut app = app();
-    let add = add_pay_rent(&mut app);
-    let writing = editor_writing(&send(&mut app, [key('E')]));
-    let edit = single_command(&send(&mut app, [closed(writing, "On the 1st\n")]));
-    assert_eq!(edit.r#type, "item_update");
-    assert_eq!(edit.args["description"], "On the 1st");
-
-    send(&mut app, [add_answered(&add)]);
-
-    assert_eq!(task(&app, "t-rent").description, "On the 1st");
 }
 
 /// What the editor an effect in `effects` opens is writing.
@@ -1383,32 +1251,6 @@ fn closed(writing: Writing, saved: &str) -> Event {
         writing,
         result: Ok(saved.to_owned()),
     }
-}
-
-#[test]
-fn a_write_to_a_new_task_rejected_after_its_add_answers_rolls_back() {
-    let mut app = app();
-    let add = add_pay_rent(&mut app);
-    let close = single_command(&send(&mut app, [key('x')]));
-
-    send(&mut app, [add_answered(&add)]);
-    let rejection = format!(
-        r#"{{"full_sync":false,"sync_token":"fixture-token-3",
-            "sync_status":{{"{}":{{"error_code":22,"error":"Item not found"}}}}}}"#,
-        close.uuid
-    );
-    send(
-        &mut app,
-        [Event::CommandsSent {
-            uuids: vec![close.uuid],
-            result: Ok(delta(&rejection)),
-        }],
-    );
-
-    let rent = task(&app, "t-rent");
-    assert!(!rent.checked);
-    assert_eq!(rent.id, "t-rent");
-    assert!(app.state().rollback_reason("t-rent").is_some());
 }
 
 /// The fixture's full sync with "Buy oat milk" renamed elsewhere.
@@ -1485,10 +1327,23 @@ fn a_full_sync_answer_keeps_a_task_being_added() {
     let mut app = from_cache("u1");
     let add = add_pay_rent(&mut app);
 
-    send(
-        &mut app,
-        [full_sync_with_milk_renamed(), add_answered(&add)],
+    send(&mut app, [full_sync_with_milk_renamed()]);
+    assert!(
+        app.state()
+            .store
+            .tasks
+            .iter()
+            .any(|t| t.content == "Pay rent")
     );
+    send(&mut app, [add_answered(&add)]);
 
     assert_eq!(task(&app, "t-rent").content, "Pay rent");
+    let copies = app
+        .state()
+        .store
+        .tasks
+        .iter()
+        .filter(|t| t.content == "Pay rent")
+        .count();
+    assert_eq!(copies, 1);
 }

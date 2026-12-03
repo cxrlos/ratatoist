@@ -44,6 +44,10 @@ pub trait TodoistClient: Clone + Send + Sync + 'static {
         query: CompletedQuery,
     ) -> impl Future<Output = Result<Vec<Task>, ClientError>> + Send;
 
+    /// `POST /tasks/quick`: adds the task `text` describes in Todoist's
+    /// Quick Add syntax, as the Todoist apps would, and answers with it.
+    fn quick_add(&self, text: &str) -> impl Future<Output = Result<Task, ClientError>> + Send;
+
     /// Messages from the live-updates connection at `url`. The stream ends
     /// when the connection closes.
     fn live_events(&self, url: &str) -> impl Stream<Item = LiveMessage> + Send + 'static;

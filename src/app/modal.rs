@@ -4,7 +4,6 @@ use super::picker::Picker;
 use super::prompt::Prompt;
 use super::quick_add::QuickAdd;
 use super::search::Search;
-use super::task_form::TaskForm;
 use crate::keys::Key;
 
 /// One overlay over the main screen. [`super::State::modals`] keeps them as
@@ -24,8 +23,6 @@ pub enum Modal {
     Confirm(Confirm),
     /// The messages log, newest first, scrolled down by `scroll` rows.
     Messages { scroll: u16 },
-    /// The add-task form.
-    Form(TaskForm),
     /// The one-line prompt for a comment or a field of a task.
     Prompt(Prompt),
     /// The search over the loaded tasks.

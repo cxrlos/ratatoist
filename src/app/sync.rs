@@ -219,7 +219,7 @@ impl State {
 
     /// Takes the write with `uuid` out of the pending ones, with the place
     /// it held among them, oldest first.
-    fn take_pending(&mut self, uuid: &str) -> Option<(usize, OptimisticOp)> {
+    pub(crate) fn take_pending(&mut self, uuid: &str) -> Option<(usize, OptimisticOp)> {
         let op = self.temp_id_pending.remove(uuid)?;
         let at = self.pending_order.iter().position(|u| u == uuid);
         if let Some(at) = at {
@@ -461,7 +461,7 @@ impl State {
     /// Focuses the task `focused` again when it is still visible, else the
     /// nearest row. When the detail shows and now shows another task, its
     /// comments load as opening it would.
-    fn keep_focus_on(&mut self, focused: Option<String>, effects: &mut Vec<Effect>) {
+    pub(crate) fn keep_focus_on(&mut self, focused: Option<String>, effects: &mut Vec<Effect>) {
         let position = focused.as_ref().and_then(|id| self.task_row(id));
         match position {
             Some(position) => self.selected_task = position,
@@ -490,7 +490,7 @@ impl State {
         self.mark_cache_dirty();
     }
 
-    fn mark_cache_dirty(&mut self) {
+    pub(crate) fn mark_cache_dirty(&mut self) {
         self.cache_dirty_since
             .get_or_insert_with(|| self.now.timestamp());
     }

@@ -21,10 +21,11 @@ pub fn keymap_reference() -> String {
          The projects pane takes the Projects keys, then the Projects and Labels keys. \
          Everywhere keys apply under all of them, and an overlay takes only the Overlays keys.\n\
          \n\
-         While the add-task form or a prompt has a text field, a character typed without \
+         While the quick-add line or a prompt has a text field, a character typed without \
          Ctrl or Alt goes into the field instead, and so do `<Backspace>`, `<Delete>`, `<Left>`, \
          `<Right>`, `<Home>`, `<End>`, `<C-w>` (delete the word before the cursor) and \
-         pasted text. Esc still closes it without sending anything, and Enter submits.\n",
+         pasted text. Esc still closes it without sending anything (over the quick-add line, \
+         the first Esc closes an open completion list), and Enter submits.\n",
     );
     for context in Context::ALL {
         let _ = write!(

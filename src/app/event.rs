@@ -33,6 +33,11 @@ pub enum Event {
         uuids: Vec<String>,
         result: Result<Box<SyncResponse>, ClientError>,
     },
+    /// The answer to [`super::Effect::QuickAdd`]: the task Todoist added.
+    QuickAdded {
+        request: String,
+        result: Result<Box<Task>, ClientError>,
+    },
     /// The answer to [`super::Effect::FetchComments`].
     Comments {
         task_id: String,

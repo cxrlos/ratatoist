@@ -18,6 +18,10 @@ _Avoid_: teammate, member (Todoist's word for someone in a workspace)
 One thing to do, with content, an optional description and the fields below.
 _Avoid_: item (the Sync API's name for it), todo, issue
 
+**Quick add**:
+One line in Todoist's own syntax (`Buy milk tomorrow p2 @errands #Home`) that Todoist reads into a task; ratatoist previews its tokens and leaves the dates to Todoist.
+_Avoid_: add-task form, smart add, natural language input
+
 **Subtask**:
 A task with a parent task (`parent_id`); it can have subtasks of its own.
 _Avoid_: child task, sub-item

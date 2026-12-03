@@ -12,8 +12,6 @@ use ratatoist::runtime::{UiSettings, initial_state_from};
 use ratatoist::todoist::demo;
 use ratatoist::todoist::model::Priority;
 use ratatoist::todoist::sync::{SyncCommand, SyncResponse};
-use ratatoist::ui;
-use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 
 /// `,` runs choose-theme, which has no default key; the palette runs it
@@ -345,57 +343,6 @@ fn esc_on_the_list_clears_a_list_filter_and_keeps_focus() {
 }
 
 #[test]
-fn the_add_forms_project_field_opens_the_project_picker() {
-    let mut app = demo();
-    send(&mut app, [key('a')]);
-    send(&mut app, typed("Prune the roses"));
-    send(
-        &mut app,
-        [
-            press(KeyCode::Tab),
-            press(KeyCode::Tab),
-            press(KeyCode::Tab),
-        ],
-    );
-
-    send(&mut app, [enter()]);
-
-    assert_eq!(picker(&app).title, "Project of Prune the roses");
-    assert_eq!(current(&app).as_deref(), Some("Inbox"));
-    assert!(marks_current(&app));
-    assert!(labels(&app).contains(&"Garden".to_owned()));
-    send(&mut app, typed("gard"));
-    assert_eq!(labels(&app), ["Garden"]);
-    send(&mut app, [key('1')]);
-    assert!(matches!(
-        app.state().modals.as_slice(),
-        [Modal::Form(form)] if form.project_id == "p-garden"
-    ));
-
-    send(&mut app, [press(KeyCode::Tab)]);
-    let effects = send(&mut app, [enter()]);
-
-    let sent = commands(&effects);
-    assert_eq!(sent[0].r#type, "item_add");
-    assert_eq!(sent[0].args["content"], "Prune the roses");
-    assert_eq!(sent[0].args["project_id"], "p-garden");
-}
-
-#[test]
-fn the_add_forms_priority_field_opens_the_priority_picker_for_the_new_task() {
-    let mut app = demo();
-    send(&mut app, [key('a'), press(KeyCode::Tab), enter()]);
-
-    assert_eq!(picker(&app).title, "Priority of the new task");
-    assert_eq!(current(&app).as_deref(), Some("P4"));
-    send(&mut app, [key('2')]);
-    assert!(matches!(
-        app.state().modals.as_slice(),
-        [Modal::Form(form)] if form.priority == 3
-    ));
-}
-
-#[test]
 fn choose_theme_applies_the_theme_and_asks_to_keep_it_in_config_toml() {
     let mut app = demo_with(80, 24, THEME_ON_COMMA);
     let before = app.state().theme().name.clone();
@@ -525,24 +472,6 @@ fn the_list_filter_picker_at_80x24() {
     let mut app = demo();
     send(&mut app, [key('f')]);
     assert_snapshot!(app.backend());
-}
-
-#[test]
-fn the_project_picker_at_80x24() {
-    let mut app = demo();
-    send(&mut app, [key('a')]);
-    send(&mut app, typed("Prune the roses"));
-    send(&mut app, [press(KeyCode::BackTab), enter()]);
-    assert_snapshot!(drawn(&app));
-}
-
-/// The app's state drawn on a fresh terminal of the same size, so a cell
-/// hidden behind a wide character carries nothing from an earlier frame.
-fn drawn(app: &App<TestBackend>) -> TestBackend {
-    let area = app.backend().buffer().area;
-    let mut terminal = Terminal::new(TestBackend::new(area.width, area.height)).unwrap();
-    terminal.draw(|frame| ui::draw(frame, app.state())).unwrap();
-    terminal.backend().clone()
 }
 
 #[test]

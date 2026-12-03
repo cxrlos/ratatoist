@@ -620,6 +620,12 @@ impl<C: TodoistClient> Outside<'_, C> {
                     }
                 });
             }
+            Effect::QuickAdd { request, text } => {
+                self.spawn(|client| async move {
+                    let result = client.quick_add(&text).await.map(Box::new);
+                    Event::QuickAdded { request, result }
+                });
+            }
             Effect::FetchCompletedTasks(query) => {
                 self.spawn(|client| async move {
                     let result = client.completed_tasks(query.clone()).await;

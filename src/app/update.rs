@@ -15,7 +15,6 @@ use super::prompt::{PromptField, open_prompt};
 use super::release;
 use super::state::{ListFilter, Pane, Screen};
 use super::sync::{OptimisticOp, new_uuid, startup_sync_request};
-use super::task_form::{FormField, TODAY, TaskForm};
 use super::text_field::TextField;
 use super::{Action, Editable, Effect, Event, State};
 use super::{
@@ -24,7 +23,7 @@ use super::{
 };
 use crate::config_write::ThemeNotSaved;
 use crate::keys::{self, Key, Resolution};
-use crate::todoist::model::{Comment, Deadline, Due, Task};
+use crate::todoist::model::{Comment, Deadline, Task};
 use crate::todoist::sync::SyncCommand;
 use crate::todoist::{CompletedQuery, CompletedWindow};
 use crate::ui;
@@ -130,6 +129,10 @@ pub fn update(state: &mut State, event: Event) -> Update {
         }
         Event::CommandsSent { uuids, result } => {
             state.commands_sent(&uuids, result, &mut effects);
+            Update::redraw(effects)
+        }
+        Event::QuickAdded { request, result } => {
+            quick_add::answered(state, &request, result, &mut effects);
             Update::redraw(effects)
         }
         Event::Comments {
@@ -275,12 +278,11 @@ impl TextEdit {
     }
 }
 
-/// The text field that takes typed keys now: the open prompt's, or the
-/// add-task form's active text field.
+/// The text field that takes typed keys now: the open prompt's or
+/// quick-add line's.
 fn focused_field(state: &mut State) -> Option<&mut TextField> {
     match state.top_modal() {
-        Some(Modal::Prompt(_)) => Some(&mut state.input),
-        Some(Modal::Form(form)) if form.editing() => Some(&mut state.input),
+        Some(Modal::Prompt(_) | Modal::QuickAdd(_)) => Some(&mut state.input),
         _ => None,
     }
 }
@@ -329,12 +331,12 @@ fn type_text(state: &mut State, key: Key) -> Option<Update> {
     })
 }
 
-/// Drops the reason the prompt or the add-task form last refused Enter,
+/// Drops the reason the prompt or the quick-add line last refused Enter,
 /// once the user edits or moves on, so it never shows under text it no
 /// longer applies to.
 fn forget_refusal(state: &mut State) {
     match state.modals.last_mut() {
-        Some(Modal::Form(form)) => form.error = None,
+        Some(Modal::QuickAdd(_)) => quick_add::edited(state),
         Some(Modal::Prompt(prompt)) => prompt.error = None,
         _ => {}
     }
@@ -447,6 +449,10 @@ pub fn perform(state: &mut State, action: Action) -> Update {
 impl State {
     /// Runs `action`; whether the screen changed.
     fn perform(&mut self, action: Action, effects: &mut Vec<Effect>) -> bool {
+        let action = quick_add::retarget(self, action);
+        if quick_add::waits_for_id(self, action) {
+            return false;
+        }
         match action {
             Action::Quit => {
                 info!("quit requested");
@@ -486,8 +492,6 @@ impl State {
             Action::ScrollUp => self.scroll_overlay(-1),
             Action::Accept => self.accept(effects),
             Action::PickNumber(n) => self.pick_number(n, effects),
-            Action::NextField => self.move_form_field(1),
-            Action::PreviousField => self.move_form_field(-1),
             Action::MoveDown
             | Action::MoveUp
             | Action::MoveToTop
@@ -511,10 +515,7 @@ impl State {
                 self.complete_selected_task(effects);
                 true
             }
-            Action::AddTask => {
-                self.open_form();
-                true
-            }
+            Action::AddTask => quick_add::open(self),
             Action::Edit(field) => self.edit(field, effects),
             Action::Comment => compose::comment(self, effects),
             Action::ToggleFold => self.toggle_fold(),
@@ -577,7 +578,13 @@ impl State {
     /// project's list to the Projects tree.
     fn close(&mut self) -> bool {
         match self.top_modal() {
-            Some(Modal::Prompt(_) | Modal::Form(_)) => {
+            Some(Modal::QuickAdd(_)) => {
+                if !quick_add::close_list(self) {
+                    self.cancel_input();
+                }
+                return true;
+            }
+            Some(Modal::Prompt(_)) => {
                 self.cancel_input();
                 return true;
             }
@@ -637,7 +644,7 @@ impl State {
         }
         match self.modals.last_mut() {
             Some(Modal::Picker(picker)) => picker.select_by(step),
-            Some(Modal::Form(_)) => self.move_form_field(step.signum()),
+            Some(Modal::QuickAdd(_)) => quick_add::step(self, step),
             _ => false,
         }
     }
@@ -679,7 +686,7 @@ impl State {
                 self.submit_prompt(effects);
                 true
             }
-            Some(Modal::Form(_)) => self.accept_form(effects),
+            Some(Modal::QuickAdd(_)) => quick_add::submit(self, effects),
             Some(Modal::Confirm(_)) => confirm::confirm(self, effects),
             Some(Modal::Search(_)) => search::accept(self),
             _ => false,
@@ -711,13 +718,7 @@ impl State {
         }
         self.modals.pop();
         match choice {
-            Choice::Priority(priority) => {
-                if let Some(Modal::Form(form)) = self.modals.last_mut() {
-                    form.priority = priority.api();
-                } else {
-                    self.apply_priority(priority.api(), effects);
-                }
-            }
+            Choice::Priority(priority) => self.apply_priority(priority.api(), effects),
             Choice::Sort(sort) => {
                 info!(sort = sort.label(), "sort changed");
                 self.keep_focus(|state| state.sort = sort);
@@ -726,11 +727,6 @@ impl State {
                 info!(filter = filter.label(), "list filter changed");
                 self.keep_focus(|state| state.list_filter = filter);
                 self.fetch_completed_if_shown(effects);
-            }
-            Choice::Project(project_id) => {
-                if let Some(Modal::Form(form)) = self.modals.last_mut() {
-                    form.project_id = project_id;
-                }
             }
             Choice::Destination(destination) => move_task::move_to(self, destination, effects),
             // A multi-select picker marks labels; Enter applies them all.
@@ -1022,23 +1018,6 @@ impl State {
         self.send_command(command, op, effects);
     }
 
-    /// Opens the add-task form on the project in view, else the Inbox, due
-    /// today on Today.
-    fn open_form(&mut self) {
-        let project_id = self
-            .list_project()
-            .or_else(|| self.store.projects.iter().find(|p| p.is_inbox()))
-            .map(|p| p.id.clone())
-            .unwrap_or_default();
-        let due_string = match self.screen {
-            Screen::Today => TODAY.to_owned(),
-            _ => String::new(),
-        };
-        self.modals
-            .push(Modal::Form(TaskForm::new(project_id, due_string)));
-        self.input = TextField::default();
-    }
-
     /// Enter in the prompt: sends what it writes, or keeps it open with the
     /// reason when the text cannot be sent.
     fn submit_prompt(&mut self, effects: &mut Vec<Effect>) {
@@ -1073,116 +1052,6 @@ impl State {
             }
             _ => self.submit_field_edit(field, text, effects),
         }
-        self.cancel_input();
-    }
-
-    /// Enter in the add-task form: on a text row it adds the task; on the
-    /// priority or the project it opens that row's picker.
-    fn accept_form(&mut self, effects: &mut Vec<Effect>) -> bool {
-        let Some(Modal::Form(form)) = self.top_modal() else {
-            return false;
-        };
-        match form.field {
-            FormField::Priority => open_picker(self, PickerKind::Priority),
-            FormField::Project => open_picker(self, PickerKind::Project),
-            FormField::Content | FormField::Due => {
-                self.commit_form_field();
-                self.submit_task_form(effects);
-            }
-        }
-        true
-    }
-
-    /// Keeps the typed text in the form's focused text row.
-    fn commit_form_field(&mut self) {
-        let text = self.input.text().to_owned();
-        if let Some(Modal::Form(form)) = self.modals.last_mut() {
-            match form.field {
-                FormField::Content => form.content = text,
-                FormField::Due => form.due_string = text,
-                FormField::Priority | FormField::Project => {}
-            }
-        }
-    }
-
-    /// Focuses `field` of the add-task form, loading its text into the
-    /// input when it takes text.
-    fn focus_form_field(&mut self, field: FormField) {
-        let Some(Modal::Form(form)) = self.modals.last_mut() else {
-            return;
-        };
-        form.field = field;
-        self.input = match field {
-            FormField::Content => TextField::new(form.content.clone()),
-            FormField::Due => TextField::new(form.due_string.clone()),
-            FormField::Priority | FormField::Project => TextField::default(),
-        };
-    }
-
-    /// Moves the add-task form to the row `step` away, wrapping, keeping
-    /// what was typed.
-    fn move_form_field(&mut self, step: isize) -> bool {
-        self.commit_form_field();
-        forget_refusal(self);
-        let Some(Modal::Form(form)) = self.top_modal() else {
-            return false;
-        };
-        let field = form.field.step(step);
-        self.focus_form_field(field);
-        true
-    }
-
-    /// Adds the form's task: at once as a row with a temp id, which the
-    /// answer to `item_add` replaces with the real one. Empty content keeps
-    /// the form open on the content row with the reason.
-    fn submit_task_form(&mut self, effects: &mut Vec<Effect>) {
-        let Some(Modal::Form(form)) = self.modals.last_mut() else {
-            return;
-        };
-        let content = form.content.trim().to_owned();
-        if let Some(reason) = PromptField::Content.refusal(&content) {
-            form.error = Some(reason);
-            self.focus_form_field(FormField::Content);
-            return;
-        }
-        let form = form.clone();
-        let due_string = form.due_string.trim().to_owned();
-        let temp_id = new_uuid();
-
-        // The one due string known without Todoist: Today's default, so the
-        // row shows on Today at once.
-        let due = due_string.eq_ignore_ascii_case(TODAY).then(|| Due {
-            date: self.today.to_string(),
-            string: Some(due_string.clone()),
-            ..Due::default()
-        });
-        self.store.tasks.upsert(Task {
-            id: temp_id.clone(),
-            content: content.clone(),
-            project_id: form.project_id.clone(),
-            priority: form.priority,
-            due,
-            ..Task::default()
-        });
-
-        let mut args = serde_json::json!({
-            "content": content,
-            "project_id": form.project_id,
-        });
-        if !due_string.is_empty() {
-            args["due_string"] = serde_json::Value::String(due_string);
-        }
-        if form.priority > 1 {
-            args["priority"] = serde_json::Value::from(form.priority);
-        }
-
-        let command = SyncCommand {
-            r#type: "item_add".to_string(),
-            temp_id: Some(temp_id.clone()),
-            uuid: new_uuid(),
-            args,
-        };
-        self.send_command(command, Some(OptimisticOp::TaskAdded { temp_id }), effects);
         self.cancel_input();
     }
 
@@ -1284,7 +1153,7 @@ impl State {
 
     fn cancel_input(&mut self) {
         self.modals
-            .retain(|m| !matches!(m, Modal::Prompt(_) | Modal::Form(_)));
+            .retain(|m| !matches!(m, Modal::Prompt(_) | Modal::QuickAdd(_)));
         self.input = TextField::default();
         self.edit_task = None;
     }

@@ -13,8 +13,8 @@ use super::{ClientError, CompletedQuery, LiveMessage, TodoistClient};
 
 /// Answers from the JSON it was given (response bodies in Todoist's v1
 /// shapes) and with an empty account for anything it was not. It records
-/// every command it receives and answers each with `ok`, unless told to fail
-/// it. Clones share the fixtures, the failures and the record.
+/// every command and quick add it receives and answers each with `ok`, unless
+/// told to fail it. Clones share the fixtures, the failures and the record.
 #[derive(Debug, Clone, Default)]
 pub struct FakeClient {
     shared: Arc<Mutex<Shared>>,
@@ -35,6 +35,9 @@ struct Shared {
     user: Option<Value>,
     comments: Option<Value>,
     completed_tasks: Option<Value>,
+    quick_add: Option<Value>,
+    quick_add_failure: Option<ClientError>,
+    quick_adds: Vec<String>,
     failures: Vec<(CommandMatch, SyncCommandError)>,
     commands: Vec<SyncCommand>,
     reads: usize,
@@ -76,6 +79,23 @@ impl FakeClient {
     pub fn with_completed_tasks(self, body: Value) -> Self {
         self.shared().completed_tasks = Some(body);
         self
+    }
+
+    /// The `POST /tasks/quick` body every quick add answers with. Without
+    /// one, a quick add answers with a task whose content is the text sent.
+    pub fn with_quick_add(self, body: Value) -> Self {
+        self.shared().quick_add = Some(body);
+        self
+    }
+
+    /// From now on, every quick add fails with `error`.
+    pub fn fail_quick_add(&self, error: ClientError) {
+        self.shared().quick_add_failure = Some(error);
+    }
+
+    /// The text of every quick add received so far, oldest first.
+    pub fn quick_adds(&self) -> Vec<String> {
+        self.shared().quick_adds.clone()
     }
 
     /// Syncs never answer, as when Todoist is slow to.
@@ -182,6 +202,22 @@ impl TodoistClient for FakeClient {
         match self.shared().completed_tasks.clone() {
             Some(body) => Ok(decode::<CompletedTasksResponse>(body)?.into_tasks()),
             None => Ok(Vec::new()),
+        }
+    }
+
+    async fn quick_add(&self, text: &str) -> Result<Task, ClientError> {
+        let mut shared = self.shared();
+        shared.quick_adds.push(text.to_owned());
+        if let Some(error) = shared.quick_add_failure.clone() {
+            return Err(error);
+        }
+        match shared.quick_add.clone() {
+            Some(body) => decode(body),
+            None => Ok(Task {
+                id: format!("quick-{}", shared.quick_adds.len()),
+                content: text.to_owned(),
+                ..Task::default()
+            }),
         }
     }
 

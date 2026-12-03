@@ -12,6 +12,13 @@ pub enum Effect {
     /// Write these commands, one flush. Answered by
     /// [`super::Event::CommandsSent`].
     SendCommands(Vec<SyncCommand>),
+    /// Add the task `text` describes in Todoist's Quick Add syntax, as its
+    /// own request outside the sync lane. Answered by
+    /// [`super::Event::QuickAdded`] with the same `request`.
+    QuickAdd {
+        request: String,
+        text: String,
+    },
     /// Answered by [`super::Event::Comments`].
     FetchComments {
         task_id: String,

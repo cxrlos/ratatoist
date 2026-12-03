@@ -26,7 +26,6 @@ mod settings;
 mod state;
 mod store;
 mod sync;
-mod task_form;
 mod task_labels;
 mod text_field;
 mod undo;
@@ -50,7 +49,11 @@ pub use palette::{
 };
 pub use picker::{Choice, Entry, Picker, PickerKind, can_toggle_entry, open_picker};
 pub use prompt::{Prompt, PromptField, open_prompt};
-pub use quick_add::{QuickAdd, can_accept_completion};
+pub use quick_add::{
+    Completion, MAX_COMPLETIONS, Named, Parsed as QuickAddParse, Preview, QuickAdd,
+    can_accept_completion, completions, escape as escape_name, highlight as completion_highlight,
+    is_being_added, parse as parse_quick_add, preview,
+};
 pub use release::ReleaseState;
 pub use reminders::can_edit_reminders;
 pub use reschedule::{can_postpone_overdue, can_reschedule};
@@ -66,7 +69,6 @@ pub use state::{
 };
 pub use store::{Keyed, Merged, Stamped, Store, Table};
 pub use sync::command_request;
-pub use task_form::{FormField, TaskForm};
 pub use text_field::TextField;
 pub use undo::can_undo;
 pub use upcoming::can_move_week;

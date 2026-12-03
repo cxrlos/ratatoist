@@ -221,8 +221,10 @@ fn the_standard_preset_adds_with_ctrl_a_and_completes_with_ctrl_x() {
     let added = send(&mut app, [enter()]);
 
     assert_eq!(command_types(&completed), ["item_close"]);
-    assert_eq!(command_types(&added), ["item_add"]);
-    assert_eq!(commands(&added)[0].args["content"], "Pay rent");
+    assert!(matches!(
+        added.as_slice(),
+        [Effect::QuickAdd { text, .. }] if text == "Pay rent"
+    ));
 }
 
 #[test]
@@ -561,32 +563,6 @@ fn an_edit_from_the_list_changes_the_task_it_opened_on_after_a_sync_reorders_the
             .or_else(|| sent[0].args.get("item_id"));
         assert_eq!(target.and_then(|id| id.as_str()), Some("t-call"));
     }
-}
-
-#[test]
-fn the_form_moves_between_fields_and_adds_the_task() {
-    let mut app = vim();
-    send(&mut app, [key('1'), key('a')]);
-    send(&mut app, typed("Pay rent"));
-
-    send(&mut app, [press(KeyCode::Tab), enter()]);
-    assert!(matches!(
-        app.state().top_modal(),
-        Some(Modal::Picker(picker)) if picker.kind == PickerKind::Priority
-    ));
-    send(&mut app, [key('2')]);
-    send(&mut app, [press(KeyCode::Tab)]);
-    send(&mut app, typed("tomorrow"));
-    send(&mut app, [back_tab(), back_tab()]);
-    assert_eq!(input(&app), "Pay rent", "the content is kept");
-    send(&mut app, typed(" now"));
-    let effects = send(&mut app, [enter()]);
-
-    let command = &commands(&effects)[0];
-    assert_eq!(command.r#type, "item_add");
-    assert_eq!(command.args["content"], "Pay rent now");
-    assert_eq!(command.args["due_string"], "tomorrow");
-    assert_eq!(command.args["priority"], 3);
 }
 
 // Overrides from config.toml.

@@ -6,7 +6,7 @@ These are ratatoist's default keys, in the `vim` preset and in the `standard` pr
 
 The projects pane takes the Projects keys, then the Projects and Labels keys. Everywhere keys apply under all of them, and an overlay takes only the Overlays keys.
 
-While the add-task form or a prompt has a text field, a character typed without Ctrl or Alt goes into the field instead, and so do `<Backspace>`, `<Delete>`, `<Left>`, `<Right>`, `<Home>`, `<End>`, `<C-w>` (delete the word before the cursor) and pasted text. Esc still closes it without sending anything, and Enter submits.
+While the quick-add line or a prompt has a text field, a character typed without Ctrl or Alt goes into the field instead, and so do `<Backspace>`, `<Delete>`, `<Left>`, `<Right>`, `<Home>`, `<End>`, `<C-w>` (delete the word before the cursor) and pasted text. Esc still closes it without sending anything (over the quick-add line, the first Esc closes an open completion list), and Enter submits.
 
 ## Everywhere (`[keys.global]`)
 
@@ -143,8 +143,6 @@ While the add-task form or a prompt has a text field, a character typed without 
 | `pick-9` | `9` | `9` | Pick entry 9 of the list |
 | `confirm` | `y` | `y` | Confirm the question asked |
 | `decline` | `n` | `n` | Cancel the question asked |
-| `next-field` | `<Tab>` | `<Tab>` | Move to the next field |
-| `previous-field` | `<S-Tab>` | `<S-Tab>` | Move to the previous field |
 | `close` | `<Esc>` | `<Esc>` | Close the top overlay or step back |
 | `edit-config` | `e` | `e` | Open config.toml in $EDITOR |
 | `toggle-entry` | `<Tab>` | `<Tab>` | Mark or unmark the highlighted entry |

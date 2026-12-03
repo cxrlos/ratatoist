@@ -210,6 +210,11 @@ impl TodoistClient for DemoClient {
             .collect())
     }
 
+    async fn quick_add(&self, text: &str) -> Result<Task, ClientError> {
+        let item = self.store().quick_add(text);
+        decode(item)
+    }
+
     fn live_events(&self, url: &str) -> impl Stream<Item = LiveMessage> + Send + 'static {
         self.fake.live_events(url)
     }
@@ -449,6 +454,78 @@ impl Store {
             next = item["parent_id"].as_str().map(str::to_owned);
             self.list("items").push(item);
         }
+    }
+
+    /// Adds the task a Quick Add line describes, read with the app's own
+    /// preview parser, and returns it. Of dates it reads a due form `due`
+    /// knows as the content's last word, and a deadline in braces in one of
+    /// those forms; a label it does not have yet is created.
+    fn quick_add(&mut self, text: &str) -> Value {
+        let parsed = crate::app::parse_quick_add(text);
+        let id_named = |list: &[Value], name: &str, project: Option<&str>| {
+            list.iter()
+                .filter(|e| project.is_none_or(|p| e["project_id"] == p))
+                .find(|e| {
+                    e["name"]
+                        .as_str()
+                        .is_some_and(|n| n.eq_ignore_ascii_case(name))
+                })
+                .and_then(|e| e["id"].as_str())
+                .map(str::to_owned)
+        };
+        let project_id = parsed
+            .project
+            .as_deref()
+            .and_then(|name| id_named(self.list("projects"), name, None))
+            .unwrap_or_else(|| INBOX.to_owned());
+        let section_id = parsed
+            .section
+            .as_deref()
+            .and_then(|name| id_named(self.list("sections"), name, Some(&project_id)));
+        let today = self.today;
+        let (content, due_on) = match parsed.content.rsplit_once(' ') {
+            Some((rest, last)) => match due(last, today).filter(|due| !due.is_null()) {
+                Some(due) => (rest.to_owned(), due),
+                None => (parsed.content.clone(), Value::Null),
+            },
+            None => (parsed.content.clone(), Value::Null),
+        };
+        for label in &parsed.labels {
+            if id_named(self.list("labels"), label, None).is_none() {
+                let order = self.list("labels").len();
+                self.list("labels").push(json!({
+                    "id": format!("l-{label}"),
+                    "name": label,
+                    "color": "grey",
+                    "item_order": order,
+                    "is_favorite": false,
+                    "is_deleted": false,
+                }));
+            }
+        }
+        let real_id = self.new_id();
+        let mut item = Item::new(&real_id, &project_id, &content).0;
+        item["section_id"] = json!(section_id);
+        item["labels"] = json!(parsed.labels);
+        item["priority"] = json!(parsed.priority.map_or(1, |p| p.api()));
+        item["description"] = json!(parsed.description.unwrap_or_default());
+        item["due"] = due_on;
+        if let Some(date) = parsed
+            .deadline
+            .as_deref()
+            .and_then(|deadline| due(deadline, today))
+            .filter(|due| !due.is_null())
+        {
+            item["deadline"] = json!({ "date": date["date"], "lang": "en" });
+        }
+        let last = self
+            .list("items")
+            .iter()
+            .filter_map(|i| i["child_order"].as_i64())
+            .max();
+        item["child_order"] = json!(last.map_or(0, |order| order + 1));
+        self.list("items").push(item.clone());
+        item
     }
 
     fn new_id(&mut self) -> String {

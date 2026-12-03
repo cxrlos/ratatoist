@@ -1,7 +1,6 @@
 //! The one prompt every one-line text input uses: a reminder, and a task's
-//! content, due date and deadline. The add-task form's text rows draw the
-//! same input line; comments and descriptions are written in `$EDITOR`
-//! (`compose.rs`).
+//! content, due date and deadline. Comments and descriptions are written in
+//! `$EDITOR` (`compose.rs`).
 
 use super::{Modal, State, TextField};
 

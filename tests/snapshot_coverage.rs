@@ -8,8 +8,8 @@
 use std::path::Path;
 
 use ratatoist::app::{
-    Confirm, Confirmed, Modal, Palette, Picker, PickerKind, Prompt, PromptField, Screen, Search,
-    TaskForm,
+    Confirm, Confirmed, Modal, Palette, Picker, PickerKind, Prompt, PromptField, QuickAdd, Screen,
+    Search,
 };
 
 /// What shows each screen and overlay: its name, then the snapshot in
@@ -63,9 +63,9 @@ const SNAPSHOTS: &[(&str, &str, &str)] = &[
         "messages__messages_at_80x24",
     ),
     (
-        "Form",
-        "add_task__the_empty_form_at_120x36",
-        "add_task__the_empty_form_at_80x24",
+        "QuickAdd",
+        "quick_add__the_preview_at_120x36",
+        "quick_add__the_preview_at_80x24",
     ),
     (
         "Prompt",
@@ -102,7 +102,6 @@ fn modal_name(modal: &Modal) -> &'static str {
         Modal::Picker(_) => "Picker",
         Modal::Confirm(_) => "Confirm",
         Modal::Messages { .. } => "Messages",
-        Modal::Form(_) => "Form",
         Modal::Prompt(_) => "Prompt",
         Modal::Search(_) => "Search",
         Modal::Settings { .. } => "Settings",
@@ -131,7 +130,6 @@ fn every_modal() -> Vec<Modal> {
             confirmed: Confirmed::Quit,
         }),
         Modal::Messages { scroll: 0 },
-        Modal::Form(TaskForm::new(String::new(), String::new())),
         Modal::Prompt(Prompt {
             field: PromptField::Content,
             task_id: String::new(),
@@ -140,6 +138,7 @@ fn every_modal() -> Vec<Modal> {
         }),
         Modal::Search(Search::default()),
         Modal::Settings { scroll: 0 },
+        Modal::QuickAdd(QuickAdd::default()),
     ]
 }
 

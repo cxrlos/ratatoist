@@ -1,0 +1,33 @@
+{
+  "id": "6Jf8VQXxpwv56VTA",
+  "user_id": "1000001",
+  "project_id": "6Jf8VQXxpwv56VQ8",
+  "section_id": null,
+  "parent_id": null,
+  "added_by_uid": "1000001",
+  "assigned_by_uid": null,
+  "responsible_uid": null,
+  "labels": ["errands"],
+  "deadline": null,
+  "duration": null,
+  "checked": false,
+  "is_deleted": false,
+  "added_at": "2026-11-23T09:00:00.000000Z",
+  "completed_at": null,
+  "updated_at": "2026-11-23T09:00:00.000000Z",
+  "due": {
+    "date": "2026-11-24",
+    "timezone": null,
+    "string": "tomorrow",
+    "lang": "en",
+    "is_recurring": false
+  },
+  "priority": 3,
+  "child_order": 4,
+  "content": "Buy milk",
+  "description": "",
+  "note_count": 0,
+  "day_order": -1,
+  "is_collapsed": false,
+  "meta": {}
+}

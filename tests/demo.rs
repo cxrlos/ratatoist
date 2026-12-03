@@ -410,6 +410,10 @@ async fn drive(
                         result,
                     }
                 }
+                Effect::QuickAdd { request, text } => {
+                    let result = client.quick_add(&text).await.map(Box::new);
+                    Event::QuickAdded { request, result }
+                }
                 Effect::FetchCompletedTasks(query) => {
                     let result = client.completed_tasks(query.clone()).await;
                     Event::CompletedTasks { query, result }
@@ -509,7 +513,12 @@ async fn an_added_task_stays_under_its_new_id_and_survives_a_full_sync() {
     let (mut app, _) = started(&client).await;
 
     drive(&mut app, &client, [key('1'), key('a')]).await;
-    drive(&mut app, &client, "Feed the parrot".chars().map(key)).await;
+    drive(
+        &mut app,
+        &client,
+        "Feed the parrot today p1".chars().map(key),
+    )
+    .await;
     drive(&mut app, &client, [press(KeyCode::Enter)]).await;
 
     let added = app
@@ -520,6 +529,11 @@ async fn an_added_task_stays_under_its_new_id_and_survives_a_full_sync() {
         .find(|t| t.content == "Feed the parrot")
         .unwrap();
     assert!(added.id.starts_with("demo-"), "{}", added.id);
+    assert_eq!(added.priority, 4);
+    assert_eq!(
+        added.due.as_ref().map(|due| due.date.as_str()),
+        Some("2026-11-23")
+    );
     assert!(shows(&app, "Feed the parrot"));
     drive(&mut app, &client, [key('R')]).await;
     assert!(shows(&app, "Feed the parrot"));

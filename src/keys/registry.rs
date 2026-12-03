@@ -48,8 +48,8 @@ impl ActionSpec {
     }
 
     /// Where the bottom bar shows it on `state`: its hint, but with the word
-    /// the open prompt uses for Enter, as `send` for a comment, and `add` on
-    /// a text row of the add-task form.
+    /// the open prompt uses for Enter, as `send` for a comment, and `add`
+    /// over the quick-add line.
     pub fn hint_in(&self, state: &State) -> Option<Hint> {
         match (self.action, state.top_modal()) {
             (Action::Accept, Some(Modal::Prompt(prompt))) => self.hint.map(|hint| Hint {
@@ -64,12 +64,6 @@ impl ActionSpec {
                 word: "go to",
                 ..hint
             }),
-            (Action::Accept, Some(Modal::Form(form))) if form.editing() => {
-                self.hint.map(|hint| Hint {
-                    word: "add",
-                    ..hint
-                })
-            }
             _ => self.hint,
         }
     }
@@ -217,8 +211,6 @@ pub enum OverlayKind {
     Palette,
     /// A one-line prompt.
     Prompt,
-    /// The add-task form.
-    Form,
     /// A question answered with yes or no.
     Confirm,
     /// The messages log, which scrolls.
@@ -232,13 +224,12 @@ pub enum OverlayKind {
 }
 
 impl OverlayKind {
-    pub const ALL: [OverlayKind; 11] = [
+    pub const ALL: [OverlayKind; 10] = [
         OverlayKind::Cheatsheet,
         OverlayKind::List,
         OverlayKind::MultiList,
         OverlayKind::Palette,
         OverlayKind::Prompt,
-        OverlayKind::Form,
         OverlayKind::Confirm,
         OverlayKind::Messages,
         OverlayKind::Search,
@@ -256,7 +247,6 @@ impl OverlayKind {
             Modal::Picker(_) => OverlayKind::List,
             Modal::Palette(_) => OverlayKind::Palette,
             Modal::Prompt(_) => OverlayKind::Prompt,
-            Modal::Form(_) => OverlayKind::Form,
             Modal::Confirm(_) => OverlayKind::Confirm,
             Modal::Messages { .. } => OverlayKind::Messages,
             Modal::Search(_) => OverlayKind::Search,
@@ -285,7 +275,6 @@ const ACCEPTING: &[OverlayKind] = &[
     OverlayKind::MultiList,
     OverlayKind::Palette,
     OverlayKind::Prompt,
-    OverlayKind::Form,
     OverlayKind::Confirm,
     OverlayKind::Search,
     OverlayKind::QuickAdd,
@@ -613,30 +602,6 @@ pub static ACTIONS: &[ActionSpec] = &[
         overlays: &[OverlayKind::Confirm],
         default_keys: &[&[Key::char('n')]],
         available: is_confirming,
-    },
-    ActionSpec {
-        action: Action::NextField,
-        id: "next-field",
-        description: "Move to the next field",
-        label: "next / previous field",
-        group: Group::Screen,
-        hint: moves("field"),
-        contexts: OVERLAY,
-        overlays: &[OverlayKind::Form],
-        default_keys: &[&[Key::named(KeyCode::Tab)]],
-        available: in_form,
-    },
-    ActionSpec {
-        action: Action::PreviousField,
-        id: "previous-field",
-        description: "Move to the previous field",
-        label: "next / previous field",
-        group: Group::Screen,
-        hint: moves("field"),
-        contexts: OVERLAY,
-        overlays: &[OverlayKind::Form],
-        default_keys: &[&[Key::shift(KeyCode::Tab)]],
-        available: in_form,
     },
     ActionSpec {
         action: Action::Close,
@@ -1264,9 +1229,13 @@ fn knows_newer_release(state: &State) -> bool {
     state.release.notice().is_some()
 }
 
-/// Whether a task list or a detail is on screen with a task to act on.
+/// Whether a task list or a detail is on screen with a task to act on: one
+/// Todoist knows, not one still waiting for its id from a quick add.
 fn has_focused_task(state: &State) -> bool {
-    state.active_pane != Pane::Browse && state.selected_task().is_some()
+    state.active_pane != Pane::Browse
+        && state
+            .selected_task()
+            .is_some_and(|task| !app::is_being_added(state, &task.id))
 }
 
 /// Whether the Projects tree focuses a project.
@@ -1319,7 +1288,6 @@ fn can_accept(state: &State) -> bool {
             Some(
                 Modal::Picker(_)
                     | Modal::Prompt(_)
-                    | Modal::Form(_)
                     | Modal::Confirm(_)
                     | Modal::Search(_)
                     | Modal::QuickAdd(_)
@@ -1348,10 +1316,6 @@ fn can_close(state: &State) -> bool {
 
 fn is_confirming(state: &State) -> bool {
     matches!(state.top_modal(), Some(Modal::Confirm(_)))
-}
-
-fn in_form(state: &State) -> bool {
-    matches!(state.top_modal(), Some(Modal::Form(_)))
 }
 
 /// Whether a picker is open with at least `count` entries left by its

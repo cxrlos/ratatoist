@@ -1,31 +1,27 @@
-//! The one picker every choice uses: priority, sort, list filter, project,
-//! theme, a task's labels, where to move it and a task's reminders. A
-//! filterable list to choose one entry from, or in multi-select mode to
-//! mark any number of entries in: typing narrows it, the selection moves
-//! through what is left, and the first nine entries left can be picked (or
-//! toggled) by number.
+//! The one picker every choice uses: priority, sort, list filter, theme,
+//! a task's labels, where to move it and a task's reminders. A filterable
+//! list to choose one entry from, or in multi-select mode to mark any
+//! number of entries in: typing narrows it, the selection moves through
+//! what is left, and the first nine entries left can be picked (or toggled)
+//! by number.
 
 use std::collections::BTreeSet;
 
 use super::modal::Modal;
 use super::move_task::{self, Destination};
 use super::state::{ListFilter, Sort, State};
-use super::task_form::FormField;
 use super::{Effect, task_labels};
 use crate::todoist::model::Priority;
 
 /// What a picker chooses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PickerKind {
-    /// The priority of the task [`State::edit_task`] names, or of the task
-    /// in the add-task form below the picker.
+    /// The priority of the task [`State::edit_task`] names.
     Priority,
     /// How the task list on screen is sorted.
     Sort,
     /// What the task list on screen shows.
     Filter,
-    /// The project of the task in the add-task form.
-    Project,
     /// The theme, kept in `config.toml`.
     Theme,
     /// The labels of the task [`State::edit_task`] names, several at once.
@@ -42,8 +38,6 @@ pub enum Choice {
     Priority(Priority),
     Sort(Sort),
     Filter(ListFilter),
-    /// A project, by id.
-    Project(String),
     /// A loaded theme, by its index in [`State::themes`].
     Theme(usize),
     /// A label, by name.
@@ -262,8 +256,8 @@ impl Picker {
 }
 
 /// Opens the picker that chooses `kind` over the screen. A priority picker
-/// writes to the add-task form when one is open below it, otherwise to the
-/// task [`State::edit_task`] names, so the caller sets that first.
+/// writes to the task [`State::edit_task`] names, so the caller sets that
+/// first.
 pub fn open_picker(state: &mut State, kind: PickerKind) {
     let (title, entries, current) = match kind {
         PickerKind::Priority => priority_entries(state),
@@ -284,29 +278,6 @@ pub fn open_picker(state: &mut State, kind: PickerKind) {
                 .iter()
                 .position(|filter| *filter == state.list_filter);
             (format!("Show in {}", state.list_title()), entries, current)
-        }
-        PickerKind::Project => {
-            let current_id = match state.top_modal() {
-                Some(Modal::Form(form)) => form.project_id.clone(),
-                _ => String::new(),
-            };
-            let entries: Vec<Entry> = state
-                .store
-                .projects
-                .iter()
-                .filter(|project| {
-                    project.is_deleted != Some(true) && project.is_archived != Some(true)
-                })
-                .map(|project| entry(&project.name, Choice::Project(project.id.clone())))
-                .collect();
-            let current = entries
-                .iter()
-                .position(|e| e.value == Choice::Project(current_id.clone()));
-            (
-                format!("Project of {}", form_subject(state)),
-                entries,
-                current,
-            )
         }
         PickerKind::Theme => {
             let entries: Vec<Entry> = state
@@ -379,46 +350,23 @@ pub(crate) fn entry(label: &str, value: Choice) -> Entry {
     }
 }
 
-/// The priority picker's title, entries and current entry: of the task in
-/// the add-task form when it is on top, otherwise of the task being edited.
+/// The priority picker's title, entries and current entry, of the task
+/// being edited.
 fn priority_entries(state: &State) -> (String, Vec<Entry>, Option<usize>) {
     let entries: Vec<Entry> = Priority::ALL
         .into_iter()
         .map(|priority| entry(priority.label(), Choice::Priority(priority)))
         .collect();
-    let (subject, api) = match state.top_modal() {
-        Some(Modal::Form(form)) => (form_subject(state), form.priority),
-        _ => {
-            let task = state
-                .edit_task
-                .as_deref()
-                .and_then(|id| state.store.tasks.iter().find(|task| task.id == id));
-            (
-                task.map_or_else(String::new, |task| task.content.clone()),
-                task.map_or(1, |task| task.priority),
-            )
-        }
-    };
+    let task = state
+        .edit_task
+        .as_deref()
+        .and_then(|id| state.store.tasks.iter().find(|task| task.id == id));
+    let subject = task.map_or_else(String::new, |task| task.content.clone());
+    let api = task.map_or(1, |task| task.priority);
     let current = Priority::ALL
         .iter()
         .position(|priority| *priority == Priority::from_api(api));
     (format!("Priority of {subject}"), entries, current)
-}
-
-/// The add-task form's task, by its content once it has some.
-fn form_subject(state: &State) -> String {
-    let content = match state.top_modal() {
-        Some(Modal::Form(form)) if form.field == FormField::Content => {
-            state.input.text().trim().to_owned()
-        }
-        Some(Modal::Form(form)) => form.content.trim().to_owned(),
-        _ => String::new(),
-    };
-    if content.is_empty() {
-        "the new task".to_owned()
-    } else {
-        content
-    }
 }
 
 #[cfg(test)]

@@ -46,7 +46,7 @@ fn glyph(state: &State) -> impl Fn(&Choice) -> Option<Span<'static>> + '_ {
             Some(Span::styled(icons.overdue, theme.due_overdue()))
         }
         Choice::Filter(ListFilter::DueToday) => Some(Span::styled(icons.today, theme.due_today())),
-        Choice::Project(id) | Choice::Destination(Destination::Project(id)) => state
+        Choice::Destination(Destination::Project(id)) => state
             .store
             .projects
             .iter()

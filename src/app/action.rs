@@ -49,12 +49,9 @@ pub enum Action {
     Confirm,
     /// Close the confirmation on top without running anything.
     Decline,
-    /// Move to the next or previous field of the add-task form.
-    NextField,
-    PreviousField,
     /// Complete the focused task, or reopen it when it is completed.
     ToggleComplete,
-    /// Open the add-task form.
+    /// Open the quick-add line.
     AddTask,
     /// Change a field of the focused task.
     Edit(Editable),
