@@ -151,21 +151,21 @@ fn render_list(state: &State, frame: &mut Frame, area: Rect, focus: Focus) {
     let focused_line = focused_line(&rows, state.selected_task);
     let offset = visible_offset(focused_line, inner);
     let cells = row_cells(state, &rows);
-    let mut index = rows
-        .iter()
-        .take(offset)
-        .filter(|row| matches!(row, ListRow::Task { .. }))
-        .count();
+    let mut index = rows.iter().take(offset).filter(|row| row.is_task()).count();
     for (line_area, row) in inner.rows().zip(rows.iter().skip(offset)) {
+        let is_focused = row.is_task() && index == state.selected_task;
         match row {
             ListRow::Header(group) => text::draw(frame, group_line(state, group), line_area),
-            ListRow::Task { task, depth } => {
-                let is_focused = index == state.selected_task;
-                render_row(
-                    state, frame, line_area, &cells, task, *depth, is_focused, focus,
-                );
-                index += 1;
-            }
+            ListRow::Task { task, depth } => render_row(
+                state, frame, line_area, &cells, task, *depth, is_focused, focus,
+            ),
+            ListRow::Deadline(task) => upcoming::render_deadline_row(
+                state, frame, line_area, &cells, task, is_focused, focus,
+            ),
+            ListRow::NothingDue => upcoming::render_nothing_due(state, frame, line_area, &cells),
+        }
+        if row.is_task() {
+            index += 1;
         }
     }
 }
@@ -174,7 +174,7 @@ fn render_list(state: &State, frame: &mut Frame, area: Rect, focus: Focus) {
 fn focused_line(rows: &[ListRow], selected: usize) -> usize {
     rows.iter()
         .enumerate()
-        .filter(|(_, row)| matches!(row, ListRow::Task { .. }))
+        .filter(|(_, row)| row.is_task())
         .nth(selected)
         .map_or(0, |(line, _)| line)
 }
@@ -188,13 +188,13 @@ pub fn visible_offset(focused_line: usize, inner: Rect) -> usize {
 /// Upcoming, the project.
 pub struct Cells {
     layout: Layout,
-    show_project: bool,
+    pub(super) show_project: bool,
     /// Whether a task with subtasks shows its fold rather than its check.
     nests: bool,
 }
 
 impl Cells {
-    fn split(&self, area: Rect) -> Rc<[Rect]> {
+    pub fn split(&self, area: Rect) -> Rc<[Rect]> {
         self.layout.split(area)
     }
 }
@@ -208,8 +208,10 @@ pub fn row_cells(state: &State, rows: &[ListRow]) -> Cells {
         let project = rows
             .iter()
             .filter_map(|row| match row {
-                ListRow::Task { task, .. } => Some(text::width(project_name(state, task))),
-                ListRow::Header(_) => None,
+                ListRow::Task { task, .. } | ListRow::Deadline(task) => {
+                    Some(text::width(project_name(state, task)))
+                }
+                ListRow::Header(_) | ListRow::NothingDue => None,
             })
             .max()
             .unwrap_or(0)
@@ -341,13 +343,20 @@ pub fn render_row(
     }
 
     if is_focused {
-        let highlight = if focus == Focus::Unfocused {
-            theme.unfocused_selection()
-        } else {
-            theme.selected_item()
-        };
-        frame.buffer_mut().set_style(line_area, highlight);
+        highlight(state, frame, line_area, focus);
     }
+}
+
+/// The focus marker of a row: the focused row is reversed in the focused
+/// pane and bold in the other.
+pub fn highlight(state: &State, frame: &mut Frame, line_area: Rect, focus: Focus) {
+    let theme = state.theme();
+    let style = if focus == Focus::Unfocused {
+        theme.unfocused_selection()
+    } else {
+        theme.selected_item()
+    };
+    frame.buffer_mut().set_style(line_area, style);
 }
 
 /// What separates the content and each mark after it.
@@ -473,7 +482,7 @@ fn due_span(state: &State, task: &Task) -> Option<Span<'static>> {
     Some(Span::styled(due.text, due.style))
 }
 
-fn project_name<'a>(state: &'a State, task: &'a Task) -> &'a str {
+pub fn project_name<'a>(state: &'a State, task: &'a Task) -> &'a str {
     state
         .store
         .projects
@@ -500,7 +509,7 @@ pub fn group_line(state: &State, group: &Group) -> Line<'static> {
             "Today".to_owned()
         }
         GroupKind::Section(name) => name.clone().unwrap_or_else(|| "No section".to_owned()),
-        GroupKind::Day(day) => upcoming::day_label(*day),
+        GroupKind::Day(day) => upcoming::day_label(*day, state.today),
         GroupKind::Project(name) => name.clone(),
     };
     spans.push(Span::styled(name, bold));

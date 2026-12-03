@@ -55,8 +55,8 @@ pub use reschedule::{can_postpone_overdue, can_reschedule};
 pub use search::{Excerpt, Search, SearchGroup, SearchHit, can_toggle_completed, search_results};
 pub use settings::can_edit_config;
 pub use state::{
-    COUNTED_FILTERS, DEFAULT_IDLE_TIMEOUT_SECS, DEFAULT_WIDE_LAYOUT_COLUMNS, Indicator, ListFilter,
-    OverviewStats, Pane, Screen, Sort, State, SyncHealth, UserRecord,
+    COUNTED_FILTERS, DEFAULT_IDLE_TIMEOUT_SECS, DEFAULT_UPCOMING_DAYS, DEFAULT_WIDE_LAYOUT_COLUMNS,
+    Indicator, ListFilter, OverviewStats, Pane, Screen, Sort, State, SyncHealth, UserRecord,
 };
 pub use store::{Keyed, Merged, Stamped, Store, Table};
 pub use sync::command_request;

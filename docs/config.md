@@ -6,6 +6,7 @@ ratatoist reads `config.toml` from `$XDG_CONFIG_HOME/ratatoist/`, which is `~/.c
 [ui]
 icons = "unicode"
 wide-layout-columns = 120
+upcoming-days = 14
 
 [keys]
 preset = "vim"
@@ -29,6 +30,7 @@ check = true
 | --- | --- | --- | --- |
 | `icons` | `"unicode"` or `"nerd"` | `"unicode"` | The glyphs for task state, priority, recurring, comments, folds, project kinds, the focused row, failed writes and the Overdue and Today markers. `"nerd"` needs a patched Nerd Font. |
 | `wide-layout-columns` | 0 to 65535 | `120` | From this many columns on, a task list and the focused task's detail sit side by side and the pane keys (`h` and `l` in the vim preset) move between them. When my terminal is narrower, the list fills the body, Enter opens the detail and Esc goes back. |
+| `upcoming-days` | 1 to 90 | `14` | How many days Upcoming shows, each under its header even with nothing due, after the Overdue group. `]` and `[` move them a week at a time. |
 
 The Unicode set, which any terminal font has:
 

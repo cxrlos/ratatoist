@@ -6,6 +6,7 @@
 //! [ui]
 //! icons = "unicode"          # or "nerd", for a patched Nerd Font
 //! wide-layout-columns = 120  # from this width on, the detail shows beside the list
+//! upcoming-days = 14         # how many days Upcoming shows, 1 to 90
 //!
 //! [keys]
 //! preset = "standard"        # or "vim", the default
@@ -62,6 +63,8 @@ pub struct Config {
     /// `[ui] wide-layout-columns`: from this many columns on, a task list
     /// and the focused task's detail show side by side.
     pub wide_layout_columns: Option<u16>,
+    /// `[ui] upcoming-days`: how many days Upcoming shows.
+    pub upcoming_days: Option<u8>,
     /// `[sync] idle-timeout`.
     pub idle_timeout: Option<Duration>,
     /// `[keys]`: the preset and the changes to its keys.
@@ -246,6 +249,7 @@ pub fn parse(text: &str, user_themes: &[Theme]) -> Config {
                     let ui = reader.section("ui", value, read_ui);
                     config.icons = ui.icons;
                     config.wide_layout_columns = ui.wide_layout_columns;
+                    config.upcoming_days = ui.upcoming_days;
                 }
                 "keys" => config.keys = reader.keys(value),
                 "theme" => {
@@ -336,10 +340,12 @@ type Setting = Option<Result<(), String>>;
 struct UiSection {
     icons: IconSet,
     wide_layout_columns: Option<u16>,
+    upcoming_days: Option<u8>,
 }
 
 fn read_ui(ui: &mut UiSection, key: &str, value: &Spanned<DeValue>) -> Setting {
     const COLUMNS: RangeInclusive<u64> = 0..=65_535;
+    const DAYS: RangeInclusive<u64> = 1..=90;
     Some(match key {
         "icons" => match value.get_ref().as_str().and_then(IconSet::from_name) {
             Some(icons) => {
@@ -353,6 +359,9 @@ fn read_ui(ui: &mut UiSection, key: &str, value: &Spanned<DeValue>) -> Setting {
                 ui.wide_layout_columns = Some(u16::try_from(columns).unwrap_or(u16::MAX));
             })
         }
+        "upcoming-days" => integer(value, "ui.upcoming-days", "days", DAYS).map(|days| {
+            ui.upcoming_days = Some(u8::try_from(days).unwrap_or(u8::MAX));
+        }),
         _ => return None,
     })
 }

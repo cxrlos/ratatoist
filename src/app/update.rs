@@ -554,6 +554,7 @@ impl State {
             Screen::Inbox | Screen::Today | Screen::Upcoming => Pane::Tasks,
         };
         self.list_filter = ListFilter::default();
+        self.upcoming_week = 0;
         self.selected_task = 0;
         self.detail_scroll = 0;
         true
@@ -884,7 +885,7 @@ impl State {
     /// subtasks, a task's subtasks in a project, or the focused folder.
     fn toggle_fold(&mut self) -> bool {
         match (self.active_pane, self.screen) {
-            (Pane::Tasks, Screen::Today) => self.keep_focus(|state| {
+            (Pane::Tasks, Screen::Today | Screen::Upcoming) => self.keep_focus(|state| {
                 state.overdue_section_collapsed = !state.overdue_section_collapsed;
             }),
             (Pane::Tasks, Screen::Inbox | Screen::Projects) => self.toggle_collapse(),

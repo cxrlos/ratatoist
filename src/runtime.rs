@@ -115,6 +115,9 @@ pub fn initial_state_from(
     if let Some(columns) = config.wide_layout_columns {
         state.wide_layout_columns = columns;
     }
+    if let Some(days) = config.upcoming_days {
+        state.upcoming_days = days;
+    }
     state.themes.extend(config.user_themes.iter().cloned());
     let mut lines = Vec::new();
     if let Some(name) = config.theme.as_deref() {

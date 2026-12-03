@@ -29,6 +29,9 @@ pub const DEFAULT_IDLE_TIMEOUT_SECS: u64 = 300;
 /// says otherwise.
 pub const DEFAULT_WIDE_LAYOUT_COLUMNS: u16 = 120;
 
+/// How many days Upcoming shows, unless `[ui] upcoming-days` says otherwise.
+pub const DEFAULT_UPCOMING_DAYS: u8 = 14;
+
 /// Everything the screen shows, and nothing else: no client, channel,
 /// terminal or file handle. Rendering reads only this.
 #[derive(Debug, Clone)]
@@ -56,6 +59,11 @@ pub struct State {
     /// From this many columns on, a task list and the detail of its focused
     /// task show side by side; below it the focused pane fills the body.
     pub wide_layout_columns: u16,
+    /// How many days Upcoming shows from its first day.
+    pub upcoming_days: u8,
+    /// How many weeks after today Upcoming starts; switching screens sets
+    /// it back to 0.
+    pub upcoming_week: u16,
     /// The keys in force: the preset and the overrides from `config.toml`.
     pub keymap: Keymap,
     /// Overlays, drawn bottom to top; the top one takes keys. A
@@ -180,6 +188,8 @@ impl State {
             selected_task: 0,
             active_pane: Pane::Tasks,
             wide_layout_columns: DEFAULT_WIDE_LAYOUT_COLUMNS,
+            upcoming_days: DEFAULT_UPCOMING_DAYS,
+            upcoming_week: 0,
             keymap: Keymap::default(),
             modals: Vec::new(),
             input: TextField::default(),

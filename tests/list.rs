@@ -245,6 +245,7 @@ fn groups(state: &State) -> Vec<(GroupKind, usize, usize)> {
                     last.2 += 1;
                 }
             }
+            ListRow::Deadline(_) | ListRow::NothingDue => {}
         }
     }
     groups
