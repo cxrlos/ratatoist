@@ -1,6 +1,7 @@
-//! The one prompt every one-line text input uses: a reminder, and a task's
-//! content, due date and deadline. Comments and descriptions are written in
-//! `$EDITOR` (`compose.rs`).
+//! The one prompt for a one-line input that writes a task's content, due
+//! date or deadline, or adds a reminder. The quick-add line and the search
+//! and palette queries are overlays of their own; comments and descriptions
+//! are written in `$EDITOR` (`compose.rs`).
 
 use super::{Modal, State, TextField};
 
