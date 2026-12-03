@@ -167,26 +167,54 @@ pub(crate) fn new_uuid() -> String {
 
 impl State {
     /// Records `op` under the command's uuid and asks the runtime to send the
-    /// command, alone. One command per flush: the rollback snapshots are
-    /// absolute `before` values that do not compose when two edits of the
-    /// same task share a flush. A new write to a task clears its failed
-    /// mark.
+    /// command, alone: [`State::send_commands`] with one write.
     pub(crate) fn send_command(
         &mut self,
         command: SyncCommand,
         op: Option<OptimisticOp>,
         effects: &mut Vec<Effect>,
     ) {
-        let action = self.describe(&command, op.as_ref());
-        if let Some(task_id) = command_task(&command) {
-            self.rolled_back.remove(task_id);
+        self.send_commands(vec![(command, op)], effects);
+    }
+
+    /// Records each write's `op` under its command's uuid and asks the
+    /// runtime to send the commands in one flush. Every command names a
+    /// different task: the rollback snapshots are absolute `before` values
+    /// that do not compose when two edits of the same task share a flush.
+    /// A rejected command rolls back only its own write; a failed flush
+    /// rolls back all of them. A new write to a task clears its failed
+    /// mark.
+    pub(crate) fn send_commands(
+        &mut self,
+        writes: Vec<(SyncCommand, Option<OptimisticOp>)>,
+        effects: &mut Vec<Effect>,
+    ) {
+        debug_assert!(
+            {
+                let mut seen = HashSet::new();
+                writes
+                    .iter()
+                    .filter_map(|(command, _)| command_task(command))
+                    .all(|task| seen.insert(task))
+            },
+            "two commands of one flush name the same task"
+        );
+        let mut commands = Vec::with_capacity(writes.len());
+        for (command, op) in writes {
+            let action = self.describe(&command, op.as_ref());
+            if let Some(task_id) = command_task(&command) {
+                self.rolled_back.remove(task_id);
+            }
+            self.pending_actions.insert(command.uuid.clone(), action);
+            if let Some(op) = op {
+                self.temp_id_pending.insert(command.uuid.clone(), op);
+                self.pending_order.push(command.uuid.clone());
+            }
+            commands.push(command);
         }
-        self.pending_actions.insert(command.uuid.clone(), action);
-        if let Some(op) = op {
-            self.temp_id_pending.insert(command.uuid.clone(), op);
-            self.pending_order.push(command.uuid.clone());
+        if !commands.is_empty() {
+            effects.push(Effect::SendCommands(commands));
         }
-        effects.push(Effect::SendCommands(vec![command]));
     }
 
     /// Takes the write with `uuid` out of the pending ones, with the place
@@ -434,9 +462,7 @@ impl State {
     /// nearest row. When the detail shows and now shows another task, its
     /// comments load as opening it would.
     fn keep_focus_on(&mut self, focused: Option<String>, effects: &mut Vec<Effect>) {
-        let position = focused
-            .as_ref()
-            .and_then(|id| self.visible_tasks().iter().position(|task| &task.id == id));
+        let position = focused.as_ref().and_then(|id| self.task_row(id));
         match position {
             Some(position) => self.selected_task = position,
             None => self.clamp_selected_task(),

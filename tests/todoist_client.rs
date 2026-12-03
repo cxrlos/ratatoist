@@ -618,7 +618,8 @@ fn every_fixture_parses_into_the_model() {
             | "HYPOTHETICAL_drifted_sync.json"
             | "HYPOTHETICAL_incremental_sync.json"
             | "HYPOTHETICAL_command_results.json"
-            | "HYPOTHETICAL_plan_limits.json" => {
+            | "HYPOTHETICAL_plan_limits.json"
+            | "HYPOTHETICAL_reschedule_recurring.json" => {
                 serde_json::from_value::<SyncResponse>(value).map(drop)
             }
             "HYPOTHETICAL_comments_page_1.json" | "HYPOTHETICAL_comments_page_2.json" => {
@@ -636,7 +637,7 @@ fn every_fixture_parses_into_the_model() {
         };
         assert!(parsed.is_ok(), "{name}: {parsed:?}");
     }
-    assert_eq!(names.len(), 11, "{names:?}");
+    assert_eq!(names.len(), 12, "{names:?}");
     let limited = fixture("HYPOTHETICAL_rate_limited.json");
     assert_eq!(limited["error_extra"]["retry_after"].as_u64(), Some(30));
 

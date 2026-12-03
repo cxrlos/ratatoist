@@ -746,8 +746,7 @@ impl State {
     pub(crate) fn keep_focus(&mut self, change: impl FnOnce(&mut Self)) {
         let focused = self.selected_task().map(|task| task.id.clone());
         change(self);
-        let position =
-            focused.and_then(|id| self.visible_tasks().iter().position(|task| task.id == id));
+        let position = focused.and_then(|id| self.task_row(&id));
         match position {
             Some(position) => self.selected_task = position,
             None => self.clamp_selected_task(),

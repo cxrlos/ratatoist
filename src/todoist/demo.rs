@@ -271,9 +271,13 @@ impl Store {
                 None
             }
             "item_update" => {
-                merge(self.list("items"), &id, args, &["id", "due_string"]);
                 let today = self.today;
-                if let Some(due) = args["due_string"].as_str().and_then(|s| due(s, today))
+                let due = match args.get("due") {
+                    Some(set) => Some(set_due(set, &id, self)),
+                    None => args["due_string"].as_str().and_then(|s| due(s, today)),
+                };
+                merge(self.list("items"), &id, args, &["id", "due_string", "due"]);
+                if let Some(due) = due
                     && let Some(item) = self.list("items").iter_mut().find(|i| i["id"] == id)
                 {
                     item["due"] = due;
@@ -513,6 +517,35 @@ fn due(string: &str, today: Date) -> Option<Value> {
         "string": string,
         "lang": "en",
     }))
+}
+
+/// The due an `item_update` `due` object sets on task `id`: none for
+/// `null`; otherwise `date`, still recurring when it comes with the due
+/// string of a recurring due, as Todoist keeps the rule and makes the date
+/// its current occurrence.
+fn set_due(set: &Value, id: &str, store: &mut Store) -> Value {
+    let Some(date) = set["date"].as_str() else {
+        return Value::Null;
+    };
+    let old = store
+        .list("items")
+        .iter()
+        .find(|item| item["id"] == id)
+        .map(|item| item["due"].clone())
+        .unwrap_or(Value::Null);
+    let recurring = old["is_recurring"] == true && set["string"].is_string();
+    let string = if recurring {
+        set["string"].clone()
+    } else {
+        json!(date)
+    };
+    json!({
+        "date": date,
+        "is_recurring": recurring,
+        "string": string,
+        "lang": set["lang"].as_str().unwrap_or("en"),
+        "timezone": old["timezone"],
+    })
 }
 
 /// How far apart a recurring task's dates are.

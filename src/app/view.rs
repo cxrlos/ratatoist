@@ -502,6 +502,11 @@ impl State {
         })
     }
 
+    /// Where task `id` is among the task rows of the list on screen.
+    pub(crate) fn task_row(&self, id: &str) -> Option<usize> {
+        self.visible_tasks().iter().position(|task| task.id == id)
+    }
+
     /// The rows of the task list on the current screen, group headers and
     /// tasks, in order. Empty while a tree has the focus.
     pub fn list_rows(&self) -> Vec<ListRow<'_>> {
