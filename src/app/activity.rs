@@ -238,3 +238,23 @@ pub(crate) fn scroll(state: &mut State, step: isize) -> bool {
     };
     overlay.scroll != before
 }
+
+/// Scrolls the activity overlay on top one row down, asking for the older
+/// page once it shows its last row; whether anything changed.
+pub(crate) fn scroll_down(state: &mut State, effects: &mut Vec<Effect>) -> bool {
+    let moved = scroll(state, 1);
+    let max = ui::activity_max_scroll(state, state.screen_size());
+    let at_end =
+        matches!(state.top_modal(), Some(Modal::Activity(overlay)) if overlay.scroll >= max);
+    let loading = at_end && load_older(state, effects);
+    moved || loading
+}
+
+/// Forgets every log and closes the activity overlay, as `R` and a cache
+/// dropped for another user do.
+pub(crate) fn clear(state: &mut State) {
+    state.activity.logs.clear();
+    state
+        .modals
+        .retain(|modal| !matches!(modal, Modal::Activity(_)));
+}

@@ -5,12 +5,12 @@ use std::collections::HashSet;
 
 use tracing::{error, info};
 
-use super::Effect;
 use super::failure::{ErrorKind, Failure, LoadError};
 use super::state::{Pane, State, SyncHealth};
 use super::store::{Store, Table};
 use super::undo::UndoEntry;
 use super::view::{cycles, parents};
+use super::{Effect, activity};
 use crate::todoist::model::{Folder, Project, Reminder, Task, UserInfo};
 use crate::todoist::sync::{SyncCommand, SyncCommandResult, SyncRequest, SyncResponse};
 use crate::todoist::{ClientError, CompletedQuery};
@@ -582,6 +582,7 @@ impl State {
         self.pending_due.clear();
         self.parked.clear();
         self.undo_stack.clear();
+        activity::clear(self);
         self.loading = true;
         self.selected_task = 0;
         let request = full_sync_request();
@@ -919,6 +920,7 @@ impl State {
         self.pending_actions.clear();
         self.parked.clear();
         self.undo_stack.clear();
+        activity::clear(self);
         let request = full_sync_request();
         self.sync_token = request.sync_token.clone();
         // Written with token `*`, the cache is deleted: what it holds may be

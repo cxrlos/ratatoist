@@ -394,3 +394,112 @@ fn the_demo_serves_a_task_s_log_newest_first_with_its_comments() {
     );
     assert_eq!(page.next_cursor, None);
 }
+
+fn ctrl(c: char) -> Event {
+    Event::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL))
+}
+
+/// A page of `count` completions of `task`, a minute apart, with an older
+/// page after it.
+fn long_page(task: &str, count: u32) -> ActivityPage {
+    let events: Vec<Value> = (0..count)
+        .map(|minute| completed_on(task, &format!("2026-11-20T13:{:02}:00Z", 59 - minute)))
+        .collect();
+    page(Value::Array(events), Some("older.page"))
+}
+
+/// Answers the one query in `effects` with `page`; the query.
+fn answer_with(
+    app: &mut App<TestBackend>,
+    effects: &[Effect],
+    page: ActivityPage,
+) -> ActivityQuery {
+    let [query] = queries(effects).try_into().unwrap();
+    send(
+        app,
+        [Event::Activity {
+            query: query.clone(),
+            result: Ok(page),
+        }],
+    );
+    query
+}
+
+fn older(object: ActivityObject) -> ActivityQuery {
+    ActivityQuery {
+        object,
+        cursor: Some("older.page".to_owned()),
+    }
+}
+
+#[test]
+fn scrolling_the_overlay_to_its_end_loads_the_older_page_once() {
+    let mut app = demo_at(80, 24);
+    let opened = send(&mut app, [key('4'), key('A')]);
+    let first = answer_with(&mut app, &opened, long_page("t-oven", 40));
+
+    let effects = send(&mut app, (0..80).map(|_| key('j')));
+
+    assert_eq!(queries(&effects), [older(first.object)]);
+    assert!(screen(&app).contains("Loading older…"));
+}
+
+#[test]
+fn scrolling_the_opened_detail_to_its_end_loads_the_older_page_once() {
+    let mut app = demo_at(80, 24);
+    let opened = send(&mut app, [press(KeyCode::Enter)]);
+    let first = answer_with(&mut app, &opened, long_page("t-chair", 40));
+
+    let effects = send(&mut app, (0..80).map(|_| ctrl('e')));
+    let again = send(&mut app, [key('G'), ctrl('d'), key('j')]);
+
+    assert_eq!(queries(&effects), [older(first.object)]);
+    assert_eq!(queries(&again), []);
+    assert!(screen(&app).contains("Loading older…"));
+}
+
+#[test]
+fn g_to_the_end_of_the_detail_loads_the_older_page() {
+    let mut app = demo_at(80, 24);
+    let opened = send(&mut app, [press(KeyCode::Enter)]);
+    let first = answer_with(&mut app, &opened, long_page("t-chair", 40));
+
+    let effects = send(&mut app, [key('G')]);
+
+    assert_eq!(queries(&effects), [older(first.object)]);
+}
+
+#[test]
+fn a_resync_drops_every_activity_log_and_the_overlay() {
+    let mut app = demo_at(80, 24);
+    let detail = send(&mut app, [press(KeyCode::Enter)]);
+    let task = answer_with(&mut app, &detail, page(json!([]), None)).object;
+    let overlay = send(&mut app, [press(KeyCode::Esc), key('4'), key('A')]);
+    let project = answer_with(&mut app, &overlay, page(json!([]), None)).object;
+
+    let resync = send(&mut app, [press(KeyCode::Esc), key('R')]);
+
+    assert!(
+        resync
+            .iter()
+            .any(|effect| matches!(effect, Effect::Sync(_)))
+    );
+    assert!(app.state().activity.log(&task).is_none());
+    assert!(app.state().activity.log(&project).is_none());
+}
+
+#[test]
+fn a_cache_dropped_for_another_user_drops_every_activity_log() {
+    let cached = demo_at(80, 24).state().store.clone();
+    let mut state = State::new(now());
+    state.paint_from_cache(cached, "cached-token".to_owned(), "someone-else".to_owned());
+    let mut app = App::new(TestBackend::new(80, 24), state).unwrap();
+    let opened = send(&mut app, [key('4'), key('A')]);
+    let project = answer_with(&mut app, &opened, page(json!([]), None)).object;
+
+    let sync: SyncResponse = serde_json::from_value(demo::account(&now()).sync).unwrap();
+    send(&mut app, [Event::Synced(Ok(Box::new(sync)))]);
+
+    assert!(app.state().activity.log(&project).is_none());
+    assert_eq!(app.state().modals, []);
+}

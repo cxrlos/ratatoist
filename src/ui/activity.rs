@@ -108,7 +108,9 @@ pub(super) fn lines(state: &State, subject: &ActivityObject, room: usize) -> Vec
         shown += 1;
         lines.extend(event_lines(state, event, &what, room));
     }
-    if log.is_loading() {
+    if log.is_loading() && log.loaded {
+        lines.extend(note("Loading older…", muted));
+    } else if log.is_loading() {
         lines.extend(note("Loading…", muted));
     } else if let Some(summary) = &log.failure {
         lines.extend(note(summary, style::error(theme)));

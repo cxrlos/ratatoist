@@ -505,6 +505,9 @@ impl State {
             Action::Confirm => confirm::confirm(self, effects),
             Action::Decline => confirm::decline(self),
             Action::Close => self.close(),
+            Action::ScrollDown if matches!(self.top_modal(), Some(Modal::Activity(_))) => {
+                activity::scroll_down(self, effects)
+            }
             Action::ScrollDown => self.scroll_overlay(1),
             Action::ScrollUp => self.scroll_overlay(-1),
             Action::Accept => self.accept(effects),
@@ -526,7 +529,7 @@ impl State {
             | Action::HalfPageDown
             | Action::HalfPageUp => self.move_cursor(action, effects),
             Action::LineDown | Action::LineUp => {
-                self.active_pane == Pane::Detail && self.scroll_detail(action)
+                self.active_pane == Pane::Detail && self.scroll_detail(action, effects)
             }
             Action::FocusLeft => self.focus_left(),
             Action::FocusRight => self.focus_right(effects),
@@ -807,7 +810,7 @@ impl State {
     /// the list, the detail follows the focused task.
     fn move_cursor(&mut self, action: Action, effects: &mut Vec<Effect>) -> bool {
         match self.active_pane {
-            Pane::Detail => self.scroll_detail(action),
+            Pane::Detail => self.scroll_detail(action, effects),
             Pane::Tasks => {
                 let before = self.selected_task().map(|task| task.id.clone());
                 self.move_in_tasks(action);
@@ -1239,8 +1242,10 @@ impl State {
 
     /// Scrolls the task detail, never past its last row; whether it moved.
     /// Starting from the clamped offset makes the first key up move at once
-    /// even when the content shrank since the last scroll.
-    fn scroll_detail(&mut self, by: Action) -> bool {
+    /// even when the content shrank since the last scroll. A move down
+    /// that ends on the last row asks for the older page of the task's
+    /// activity log.
+    fn scroll_detail(&mut self, by: Action, effects: &mut Vec<Effect>) -> bool {
         let max = self.max_detail_scroll();
         let half_page = (detail::page_height(self, self.screen_size()) / 2).max(1);
         let current = self.detail_scroll.min(max);
@@ -1255,7 +1260,12 @@ impl State {
             _ => current,
         }
         .min(max);
-        self.detail_scroll != before
+        let down = matches!(
+            by,
+            Action::HalfPageDown | Action::LineDown | Action::MoveDown | Action::MoveToBottom
+        );
+        let loading = down && self.detail_scroll == max && activity::load_older(self, effects);
+        self.detail_scroll != before || loading
     }
 
     fn toggle_collapse(&mut self) {
