@@ -289,6 +289,13 @@ impl Store {
                 }
                 None
             }
+            "item_update_date_complete" => {
+                let due = set_due(&args["due"], &id, self);
+                if let Some(item) = self.list("items").iter_mut().find(|i| i["id"] == id) {
+                    item["due"] = due;
+                }
+                None
+            }
             "item_move" => {
                 self.move_item(&id, args);
                 None
@@ -382,9 +389,22 @@ impl Store {
         family
     }
 
-    /// Moves the task `id` to the project or section `args` names, as the
-    /// last top-level task there, with its subtasks, as `item_move` does.
+    /// Moves the task `id` under the parent task, or to the project or
+    /// section, `args` names, with its subtasks, as `item_move` does: last
+    /// among the parent's subtasks or the top-level tasks there.
     fn move_item(&mut self, id: &str, args: &Value) {
+        if let Some(parent_id) = args["parent_id"].as_str() {
+            let parent = self
+                .list("items")
+                .iter()
+                .find(|item| item["id"] == parent_id)
+                .map(|item| (item["project_id"].clone(), item["section_id"].clone()));
+            let Some((project_id, section_id)) = parent else {
+                return;
+            };
+            self.place(id, project_id, section_id, json!(parent_id));
+            return;
+        }
         let (project_id, section_id) = match args["section_id"].as_str() {
             Some(section_id) => {
                 let project = self
@@ -402,6 +422,12 @@ impl Store {
                 None => return,
             },
         };
+        self.place(id, project_id, section_id, Value::Null);
+    }
+
+    /// Puts the task `id` and its subtasks in `project_id` and
+    /// `section_id`, `id` under `parent_id` and last by order.
+    fn place(&mut self, id: &str, project_id: Value, section_id: Value, parent_id: Value) {
         let family = self.family(id);
         let items = self.list("items");
         let last = items.iter().filter_map(|i| i["child_order"].as_i64()).max();
@@ -413,7 +439,7 @@ impl Store {
                 continue;
             }
             if item_id == id {
-                item["parent_id"] = Value::Null;
+                item["parent_id"] = parent_id.clone();
                 item["child_order"] = json!(last.map_or(0, |order| order + 1));
             }
             item["project_id"] = project_id.clone();

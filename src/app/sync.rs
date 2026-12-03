@@ -8,6 +8,7 @@ use tracing::{error, info};
 use super::failure::{ErrorKind, Failure, LoadError};
 use super::state::{Pane, State, SyncHealth};
 use super::store::{Store, Table};
+use super::undo::UndoEntry;
 use super::view::{cycles, parents};
 use super::{Effect, Modal};
 use crate::todoist::model::{Folder, Project, Reminder, Task, UserInfo};
@@ -184,7 +185,30 @@ impl State {
     /// A rejected command rolls back only its own write; a failed flush
     /// rolls back all of them. A new write to a task clears its failed
     /// mark.
+    /// The undoable writes among them join the undo stack as one entry.
     pub(crate) fn send_commands(
+        &mut self,
+        writes: Vec<(SyncCommand, Option<OptimisticOp>)>,
+        effects: &mut Vec<Effect>,
+    ) {
+        let actions: Vec<String> = writes
+            .iter()
+            .map(|(command, op)| self.describe(command, op.as_ref()))
+            .collect();
+        let named: Vec<_> = writes
+            .iter()
+            .zip(&actions)
+            .map(|((command, op), action)| (command, op.as_ref(), action.as_str()))
+            .collect();
+        if let Some(entry) = UndoEntry::of(&named) {
+            self.undo_stack.push(entry);
+        }
+        self.send_unrecorded(writes, effects);
+    }
+
+    /// [`State::send_commands`] for writes that never join the undo stack:
+    /// an undo's own.
+    pub(crate) fn send_unrecorded(
         &mut self,
         writes: Vec<(SyncCommand, Option<OptimisticOp>)>,
         effects: &mut Vec<Effect>,
@@ -515,6 +539,7 @@ impl State {
         self.rolled_back.clear();
         self.pending_due.clear();
         self.parked.clear();
+        self.undo_stack.clear();
         self.loading = true;
         self.selected_task = 0;
         let request = full_sync_request();
@@ -623,6 +648,7 @@ impl State {
                     let Some((_, op)) = self.take_pending(uuid) else {
                         continue;
                     };
+                    self.undo_accepted(uuid, &op);
                     if let OptimisticOp::CommentAdded { task_id, .. } = &op {
                         let current = self.selected_task().map(|t| t.id.clone());
                         if current.as_deref() == Some(task_id.as_str()) {
@@ -673,6 +699,7 @@ impl State {
     /// project with `failure`. A state parked for the task while the write
     /// was in flight is newer than the snapshot, so it wins.
     fn roll_back(&mut self, uuid: &str, failure: &Failure) {
+        self.undo_dropped(uuid);
         let Some((at, op)) = self.take_pending(uuid) else {
             return;
         };
@@ -726,7 +753,7 @@ impl State {
         }
         let verb = match command.r#type.as_str() {
             "item_close" | "item_complete" => "complete",
-            "item_reopen" | "item_uncomplete" => "reopen",
+            "item_reopen" | "item_uncomplete" | "item_update_date_complete" => "reopen",
             "item_update" => "edit",
             "item_delete" => "delete",
             "item_move" => "move",
@@ -913,6 +940,7 @@ impl State {
         self.pending_order.clear();
         self.pending_actions.clear();
         self.parked.clear();
+        self.undo_stack.clear();
         let request = full_sync_request();
         self.sync_token = request.sync_token.clone();
         // Written with token `*`, the cache is deleted: what it holds may be

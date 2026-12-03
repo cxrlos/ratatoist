@@ -14,6 +14,7 @@ use super::settings::Settings;
 use super::store::{Stamped, Store};
 use super::sync::OptimisticOp;
 use super::text_field::TextField;
+use super::undo::UndoEntry;
 use super::view::Lists;
 use crate::auth::Source;
 use crate::keys::Keymap;
@@ -164,6 +165,10 @@ pub struct State {
     /// What each command still waiting for Todoist does, as `complete "Buy
     /// oat milk"`, keyed by its uuid, to name it if it fails.
     pub(crate) pending_actions: HashMap<String, String>,
+    /// The writes `u` can reverse, oldest first: each flush of undoable
+    /// writes the user made this session, kept while in flight and once
+    /// Todoist accepted it.
+    pub(crate) undo_stack: Vec<UndoEntry>,
     /// The newest state an incremental sync brought for a task with a write
     /// in flight, by task id, applied once its last write settles.
     pub(crate) parked: HashMap<String, Task>,
@@ -240,6 +245,7 @@ impl State {
             temp_id_pending: HashMap::new(),
             pending_order: Vec::new(),
             pending_actions: HashMap::new(),
+            undo_stack: Vec::new(),
             parked: HashMap::new(),
             lists: RefCell::new(None),
             reported_cycles: HashSet::new(),

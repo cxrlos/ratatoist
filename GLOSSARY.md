@@ -144,6 +144,10 @@ _Avoid_: optimistic update, pending edit
 Restoring what an optimistic write replaced, after Todoist rejects the command or it never arrives.
 _Avoid_: revert, undo (the user's own action)
 
+**Undo**:
+Reversing, with `u`, the newest of the user's own writes this session that Todoist accepted, by sending the command that puts back what it changed.
+_Avoid_: rollback (ratatoist's own, after a rejection), revert
+
 ## Failures
 
 **Failure**:
