@@ -193,6 +193,69 @@ fn undoing_a_completion_reopens_the_task() {
 }
 
 #[test]
+fn undoing_a_completion_reopens_the_subtasks_todoist_completed_with_it() {
+    let mut app = focused_on("Pick the tiles");
+    let complete = single_command(&keys(&mut app, "x"));
+    let family = ["t-tiles", "t-samples", "t-worktop", "t-grout"];
+    let completed: Vec<Value> = family
+        .iter()
+        .map(|id| {
+            let mut item = serde_json::to_value(task(&app, id)).unwrap();
+            item["checked"] = json!(true);
+            item
+        })
+        .collect();
+    answer(
+        &mut app,
+        std::slice::from_ref(&complete),
+        false,
+        json!(completed),
+    );
+    assert!(family.iter().all(|id| task(&app, id).checked));
+
+    let flushes = flushes(&keys(&mut app, "u"));
+
+    assert_eq!(flushes.len(), 1, "{flushes:?}");
+    let undone: Vec<(&str, &Value)> = flushes[0]
+        .iter()
+        .map(|command| (command.r#type.as_str(), &command.args))
+        .collect();
+    let expected: Vec<Value> = family.iter().map(|id| json!({ "id": id })).collect();
+    assert_eq!(
+        undone,
+        expected
+            .iter()
+            .map(|args| ("item_uncomplete", args))
+            .collect::<Vec<_>>()
+    );
+    assert!(family.iter().all(|id| !task(&app, id).checked));
+}
+
+#[test]
+fn a_subtask_already_done_stays_done_when_its_parent_s_completion_is_undone() {
+    let mut app = focused_on("Order tile samples");
+    let grout = {
+        send(&mut app, [press(KeyCode::Down)]);
+        assert_eq!(
+            app.state().selected_task().map(|t| t.id.as_str()),
+            Some("t-grout")
+        );
+        single_command(&keys(&mut app, "x"))
+    };
+    accept(&mut app, &grout);
+    send(&mut app, [press(KeyCode::Up)]);
+    let samples = single_command(&keys(&mut app, "x"));
+    accept(&mut app, &samples);
+
+    let flushes = flushes(&keys(&mut app, "u"));
+
+    assert_eq!(flushes.len(), 1);
+    assert_eq!(flushes[0].len(), 1);
+    assert_eq!(flushes[0][0].args, json!({ "id": "t-samples" }));
+    assert!(task(&app, "t-grout").checked);
+}
+
+#[test]
 fn undoing_a_recurring_completion_moves_the_date_back() {
     let mut app = focused_on("Read 20 pages");
     let complete = single_command(&keys(&mut app, "x"));

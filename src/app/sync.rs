@@ -200,7 +200,7 @@ impl State {
             .zip(&actions)
             .map(|((command, op), action)| (command, op.as_ref(), action.as_str()))
             .collect();
-        if let Some(entry) = UndoEntry::of(&named) {
+        if let Some(entry) = UndoEntry::of(self, &named) {
             self.undo_stack.push(entry);
         }
         self.send_unrecorded(writes, effects);

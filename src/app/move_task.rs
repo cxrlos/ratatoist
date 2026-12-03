@@ -160,7 +160,7 @@ pub(crate) fn move_to(state: &mut State, destination: Destination, effects: &mut
 }
 
 /// The task `root` and its open subtasks at every depth, `root` first.
-fn open_family(state: &State, root: &str) -> Vec<String> {
+pub(crate) fn open_family(state: &State, root: &str) -> Vec<String> {
     let mut family = vec![root.to_owned()];
     let mut next = 0;
     while let Some(parent) = family.get(next).cloned() {

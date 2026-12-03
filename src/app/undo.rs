@@ -9,6 +9,7 @@
 
 use serde_json::{Map, Value, json};
 
+use super::move_task::open_family;
 use super::sync::{OptimisticOp, new_uuid};
 use super::{Effect, State};
 use crate::todoist::model::{Due, Task};
@@ -28,6 +29,10 @@ struct UndoWrite {
     r#type: String,
     /// The fields an `item_update` set.
     fields: Vec<String>,
+    /// The open subtasks at every depth of a task completed for good, in
+    /// tree order: Todoist completes them with it, and `item_uncomplete`
+    /// reopens only the task and its ancestors.
+    subtasks: Vec<String>,
     /// The write's snapshot once Todoist accepted it; `None` while in
     /// flight.
     accepted: Option<OptimisticOp>,
@@ -35,12 +40,16 @@ struct UndoWrite {
 
 impl UndoEntry {
     /// The entry for the undoable writes among `writes` (each command, its
-    /// rollback snapshot and what it does), if any.
-    pub(crate) fn of(writes: &[(&SyncCommand, Option<&OptimisticOp>, &str)]) -> Option<Self> {
+    /// rollback snapshot and what it does), if any, as they are sent from
+    /// `state`.
+    pub(crate) fn of(
+        state: &State,
+        writes: &[(&SyncCommand, Option<&OptimisticOp>, &str)],
+    ) -> Option<Self> {
         let writes: Vec<UndoWrite> = writes
             .iter()
             .filter(|(command, op, _)| undoable(command, *op))
-            .map(|(command, _, action)| UndoWrite {
+            .map(|(command, op, action)| UndoWrite {
                 uuid: command.uuid.clone(),
                 action: (*action).to_owned(),
                 r#type: command.r#type.clone(),
@@ -49,6 +58,7 @@ impl UndoEntry {
                     .as_object()
                     .map(|args| args.keys().filter(|k| *k != "id").cloned().collect())
                     .unwrap_or_default(),
+                subtasks: completed_with(state, command, *op),
                 accepted: None,
             })
             .collect();
@@ -58,6 +68,21 @@ impl UndoEntry {
     fn settled(&self) -> bool {
         self.writes.iter().all(|write| write.accepted.is_some())
     }
+}
+
+/// The open subtasks Todoist completes along with `command`'s task: all
+/// of them when it completes a task for good, none otherwise.
+fn completed_with(state: &State, command: &SyncCommand, op: Option<&OptimisticOp>) -> Vec<String> {
+    let Some(OptimisticOp::TaskUpdated { before, .. }) = op else {
+        return Vec::new();
+    };
+    let completes = matches!(command.r#type.as_str(), "item_close" | "item_complete");
+    if !completes || before.due.as_ref().is_some_and(|due| due.is_recurring) {
+        return Vec::new();
+    }
+    let mut family = open_family(state, &before.id);
+    family.remove(0);
+    family
 }
 
 /// Whether `command` can be reversed: completing, reopening, editing or
@@ -128,15 +153,38 @@ pub(crate) fn undo(state: &mut State, effects: &mut Vec<Effect>) -> bool {
         writes => format!("edit {} tasks", writes.len()),
     };
     let focused = state.selected_task().map(|task| task.id.clone());
-    let writes: Vec<(SyncCommand, Option<OptimisticOp>)> = entry
-        .writes
-        .into_iter()
-        .filter_map(|write| reverse(state, write))
-        .collect();
+    let mut writes: Vec<(SyncCommand, Option<OptimisticOp>)> = Vec::new();
+    for write in entry.writes {
+        let subtasks = write.subtasks.clone();
+        let Some(reversed) = reverse(state, write) else {
+            continue;
+        };
+        writes.push(reversed);
+        writes.extend(subtasks.iter().filter_map(|id| reopen(state, id)));
+    }
     state.send_unrecorded(writes, effects);
     state.notice = Some(format!("Undid: {undone}"));
     state.keep_focus_on(focused, effects);
     true
+}
+
+/// Reopens the subtask `id` a completion took along, at once and with the
+/// command that tells Todoist.
+fn reopen(state: &mut State, id: &str) -> Option<(SyncCommand, Option<OptimisticOp>)> {
+    let task = state.store.tasks.by_id_mut(id)?;
+    let before = task.clone();
+    task.checked = false;
+    let command = SyncCommand {
+        r#type: "item_uncomplete".to_owned(),
+        temp_id: None,
+        uuid: new_uuid(),
+        args: json!({ "id": id }),
+    };
+    let op = OptimisticOp::TaskUpdated {
+        task_id: id.to_owned(),
+        before: Box::new(before),
+    };
+    Some((command, Some(op)))
 }
 
 /// Puts the tasks `write` changed back as its snapshot had them, with the
