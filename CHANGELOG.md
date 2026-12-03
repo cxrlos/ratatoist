@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0](https://github.com/cxrlos/ratatoist/compare/v0.8.0...v0.9.0) - 2026-12-03
+
+### Added
+
+- Quick add: `a` takes Todoist's own syntax (`Buy milk tomorrow p2
+@errands #Home /Shop {fri} !30m // note`) and shows how the project,
+section, labels, priority, deadline, reminders and description read
+before you press Enter; Todoist parses the dates. Typing `#`, `@` or `/`
+offers your projects, labels and sections, and Tab inserts one. The old
+add-task form is gone.
+- Upcoming plans your week: Overdue first, then every day of the next 14
+(`[ui] upcoming-days`), empty days included, deadlines on their day, and
+`]` / `[` to move a week.
+- Reschedule in two keys: `tt` today, `tm` tomorrow, `tw` next Monday,
+`tn` no date, `td` type a date, and `to` moves every overdue task to
+today at once. Recurring tasks keep their recurrence.
+- Edit more of a task: `L` labels (mark several, Tab to mark, Enter to
+apply), `m` move to another project or section, `D` deadline (`fri`,
+`+3d`, `2026-12-24`, `clear`), `r` reminders (add `30m`, `1h` or `fri
+9:00`, remove with Enter; location reminders are shown).
+- `u` undoes your last change, and again for the one before: completing,
+reopening, priority, due date, deadline, labels, content, description
+and moves.
+- `/` searches the content and description of every loaded task, grouped
+by project; `Ctrl-t` includes the completed tasks already loaded, and
+Enter takes you to the task.
+- `c` writes a comment and `E` the description in `$EDITOR`, so they can
+span several lines.
+- `,` shows every setting in force and where it came from
+(`config.toml`, the old settings file, or the default), with any
+problems in the file; `e` opens `config.toml` in `$EDITOR` and applies
+the theme, icons, keys, layout, idle timeout and Upcoming's days as soon
+as you save.
+- Popups keep their border over Chinese, Japanese and emoji text in the
+list behind them.
+- The cache format changed, so the first start after upgrading runs one
+full sync.
+
 ## [0.8.0](https://github.com/cxrlos/ratatoist/compare/v0.7.0...v0.8.0) - 2026-12-01
 
 ### Added
