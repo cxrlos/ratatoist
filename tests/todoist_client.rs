@@ -712,6 +712,9 @@ fn every_fixture_parses_into_the_model() {
                 serde_json::from_value::<CompletedTasksResponse>(value).map(drop)
             }
             "HYPOTHETICAL_user.json" => serde_json::from_value::<UserInfo>(value).map(drop),
+            "HYPOTHETICAL_completed_stats.json" => {
+                serde_json::from_value::<ratatoist::todoist::model::CompletedStats>(value).map(drop)
+            }
             "HYPOTHETICAL_quick_add.json" => serde_json::from_value::<Task>(value).map(drop),
             "HYPOTHETICAL_rate_limited.json" | "HYPOTHETICAL_server_error.json" => {
                 serde_json::from_value::<SyncCommandError>(value).map(drop)
@@ -720,7 +723,7 @@ fn every_fixture_parses_into_the_model() {
         };
         assert!(parsed.is_ok(), "{name}: {parsed:?}");
     }
-    assert_eq!(names.len(), 13, "{names:?}");
+    assert_eq!(names.len(), 14, "{names:?}");
     let limited = fixture("HYPOTHETICAL_rate_limited.json");
     assert_eq!(limited["error_extra"]["retry_after"].as_u64(), Some(30));
 
