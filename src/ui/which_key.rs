@@ -5,7 +5,7 @@ use ratatui::Frame;
 use ratatui::layout::{Margin, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Clear, Paragraph};
+use ratatui::widgets::Paragraph;
 
 use super::style;
 use crate::app::State;
@@ -60,6 +60,6 @@ pub fn render(state: &State, prefix: &[Key], frame: &mut Frame, area: Rect) {
         .into_iter()
         .map(|line| text::fit_line(line, edge))
         .collect();
-    frame.render_widget(Clear, popup);
+    crate::ui::clear_popup(frame, popup);
     frame.render_widget(Paragraph::new(lines).block(block), popup);
 }

@@ -1,21 +1,21 @@
 ---
-source: tests/add_task.rs
-expression: drawn(&app)
+source: tests/reminders.rs
+expression: app.backend()
 ---
 " [1] Inbox │ [2] │ [3] │ [4] │ [5]                       polling, synced 0s ago "
 "┌Inbox─────────────────────────────────────────────────────────────────────────┐"
-"│› ○ Call the plumber about the leaking tap  @phone  ✉1            today ▮▮▯ P2│"
+"│  ○ Call the plumber about the leaking tap  @phone  ✉1            today ▮▮▯ P2│"
 "│  ○ Return the library books  @errand                            Nov 21 ▮▯▯ P3│"
 "│  ○ Renew the bike insurance  @computer                          Nov 28 ··· P4│"
-"│  ○ 買い物リストを作る  @quick  ⚑ tomorrow                        today ··· P4│" Hidden by multi-width symbols: [(6, " "), (8, " "), (10, " "), (12, " "), (14, " "), (16, " "), (18, " "), (20, " "), (22, " ")]
+"│  ○ 買い物リストを作る  @quick  ⚑ tomorrow                        today ··· P4│" Hidden by multi-width symbols: [(6, "e"), (8, " "), (10, "h"), (12, "e"), (14, " "), (16, "u"), (18, "t"), (20, "s"), (22, "f")]
 "│  ○ Réserver la crêperie pour l'anniversaire de Zoé  @phone      Nov 26 ▮▮▯ P2│"
 "│  ○ Write down every idea from Sunday's walk before they fade: the she… ··· P4│"
-"│  ○ 🎂 ┌ Add task to Inbox ───────────────────────────────────────────┐ ▮▮▮ P1│" Hidden by multi-width symbols: [(6, " ")]
-"│  ○ Rep│ Content   > type the content                                 │ ▮▯▯ P3│"
-"│       │ Priority  ··· P4                                             │       │"
-"│       │ Due       > no date                                          │       │"
-"│       │ Project   ▣ Inbox                                            │       │"
-"│       └ Tab/S-Tab field  Enter add  Esc close ───────────────────────┘       │"
+"│› ○ 🎂 Order a cake for Saturday  @errand                  Nov 27 12:00 ▮▮▮ P1│" Hidden by multi-width symbols: [(6, "e")]
+"│  ○ Reply to Te┌ Reminder on 🎂 Order a cake for Saturday ────┐esterday ▮▯▯ P3│" Hidden by multi-width symbols: [(31, "t")]
+"│               │ > 30m                                        │               │"
+"│               │ 30m, 1h or 0 before due, or fri 9:00         │               │"
+"│               └ Enter add  Esc close ────────────────────────┘               │"
+"│                                                                              │"
 "│                                                                              │"
 "│                                                                              │"
 "│                                                                              │"
@@ -23,6 +23,6 @@ expression: drawn(&app)
 "│                                                                              │"
 "│                                                                              │"
 "└──────────────────────────────────────────────────────────────────────────────┘"
-" Move │ Tab/S-Tab field                                                         "
-" Do   │ Enter add       │ Esc close                                             "
+"                                                                                "
+" Do   │ Enter add │ Esc close                                                   "
 "                                                                                "

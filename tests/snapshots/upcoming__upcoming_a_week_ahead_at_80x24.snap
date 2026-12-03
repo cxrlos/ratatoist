@@ -1,0 +1,28 @@
+---
+source: tests/upcoming.rs
+expression: app.backend()
+---
+" [1] │ [2] │ [3] Upcoming │ [4] │ [5]                    polling, synced 4s ago "
+"┌Upcoming──────────────────────────────────────────────────────────────────────┐"
+"│Mon 30 Nov (1)                                                                │"
+"│› ○ Bleed the radiators before winter           Nov 30 ▮▮▯ P2 Home            │"
+"│Tue 1 Dec (1)                                                                 │"
+"│  ○ Summarise the interview notes  @deep-work    Dec 1 ▮▯▯ P3 Atlas redesign  │"
+"│Wed 2 Dec (1)                                                                 │"
+"│  ○ Compost: turn the pile  ↻                    Dec 2 ··· P4 Garden          │"
+"│Thu 3 Dec (1)                                                                 │"
+"│  ○ Pick the tiles  @deep-work                   Dec 3 ▮▮▯ P2 Kitchen renovat…│"
+"│Fri 4 Dec (0)                                                                 │"
+"│    nothing due                                                               │"
+"│Sat 5 Dec (1)                                                                 │"
+"│  ○ Set up the staging site  @computer           Dec 5 ▮▯▯ P3 Atlas redesign  │"
+"│Sun 6 Dec (0)                                                                 │"
+"│    nothing due                                                               │"
+"│Mon 7 Dec (0)                                                                 │"
+"│    nothing due                                                               │"
+"│Tue 8 Dec (0)                                                                 │"
+"│    nothing due                                                               │"
+"└──────────────────────────────────────────────────────────────────────────────┘"
+" Move │ j down  k up  gg top  G bottom  C-d/C-u page  h/l pane                  "
+" Do   │ Enter open  Esc close  ? keys  : palette  / search  u undo  q quit      "
+" View │ ]/[ week  z fold  f filter  vs sort  x complete  a add  p priority      "

@@ -1,0 +1,28 @@
+---
+source: tests/settings.rs
+expression: app.backend()
+---
+" [1] │ [2] Today │ [3] │ [4] │ [5]                       polling, synced 0s ago "
+"┌ Settings ────────────────────────────────────────────────────────────────────┐"
+"│ /home/me/.config/ratatoist/config.toml                                       │"
+"│                                                                              │"
+"│ [ui]                                                                         │"
+"│   icons                  nerd                                   config.toml  │"
+"│   wide-layout-columns    140                                    config.toml  │"
+"│   upcoming-days          21                                     config.toml  │"
+"│   config.toml:5:1: unknown key `colour` in [ui] is ignored                   │"
+"│                                                                              │"
+"│ [theme]                                                                      │"
+"│   name                   dracula                           ui_settings.json  │"
+"│                                                                              │"
+"│ [keys]                                                                       │"
+"│   preset                 standard                               config.toml  │"
+"│   overrides              1 change                               config.toml  │"
+"│   config.toml:14:13: `<Nope>` is not a key; [keys.list] uses the default     │"
+"│   keys                                                                       │"
+"│                                                                              │"
+"│ [sync]                                                                       │"
+"└ e edit config.toml  Down/Up scroll  Esc close ───────────────────────────────┘"
+" Move │ Down/Up move                                                            "
+" Do   │ Esc close    │ e edit                                                   "
+"                                                                                "

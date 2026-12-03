@@ -6,7 +6,7 @@ These are ratatoist's default keys, in the `vim` preset and in the `standard` pr
 
 The projects pane takes the Projects keys, then the Projects and Labels keys. Everywhere keys apply under all of them, and an overlay takes only the Overlays keys.
 
-While the add-task form or a prompt has a text field, a character typed without Ctrl or Alt goes into the field instead, and so do `<Backspace>`, `<Delete>`, `<Left>`, `<Right>`, `<Home>`, `<End>`, `<C-w>` (delete the word before the cursor) and pasted text. Esc still closes it without sending anything, and Enter submits.
+While the quick-add line or a prompt is open, a character typed without Ctrl or Alt goes into its text instead of running a key, and so do `<Backspace>`, `<Delete>`, `<Left>`, `<Right>`, `<Home>`, `<End>`, `<C-w>` (delete the word before the cursor), `<C-u>` (clear the line) and pasted text. The search, palette and picker filter queries take typed characters, `<Backspace>`, `<C-w>` and `<C-u>` the same way, typed at their end; in a picker, a digit that picks an entry picks it. Esc still closes the overlay without sending anything (over the quick-add line, the first Esc closes an open completion list), and Enter submits.
 
 ## Everywhere (`[keys.global]`)
 
@@ -20,11 +20,14 @@ While the add-task form or a prompt has a text field, a character typed without 
 | `resync` | `R` | `R` | Sync everything again |
 | `show-cheatsheet` | `?` | `?` | Show every key for this context |
 | `show-palette` | `:`, `<C-k>` | `<C-k>` | Find an action, task or project |
+| `search` | `/` | `/` | Search the loaded tasks |
+| `undo` | `u` | `u` | Undo the last change |
 | `show-messages` | `!` | `!` | Show the messages log |
 | `quit` | `q`, `<C-c>` | `q`, `<C-c>` | Quit ratatoist |
 | `choose-theme` |  |  | Choose a theme |
 | `skip-release` |  |  | Skip this release |
 | `release-notes` |  |  | What's new in the latest release |
+| `show-settings` | `,` | `,` | Show the settings in force |
 
 ## Task list (`[keys.list]`)
 
@@ -43,10 +46,19 @@ While the add-task form or a prompt has a text field, a character typed without 
 | `toggle-complete` | `x` | `<C-x>` | Complete the task, or reopen it |
 | `add-task` | `a` | `<C-a>` | Add a task |
 | `edit-priority` | `p` | `p` | Change the priority |
-| `edit-due-date` | `d` | `d` | Set or clear the due date |
+| `edit-due-date` | `d`, `td` | `d`, `td` | Set or clear the due date |
 | `edit-content` | `e` | `e` | Edit the content |
 | `edit-description` | `E` | `E` | Edit the description |
 | `comment` | `c` | `c` | Comment on the task |
+| `edit-labels` | `L` | `L` | Set the task's labels |
+| `move-task` | `m` | `m` | Move the task to another project or section |
+| `edit-deadline` | `D` | `D` | Set or clear the deadline |
+| `edit-reminders` | `r` | `r` | List, add and remove the task's reminders |
+| `due-today` | `tt` | `tt` | Move the due date to today |
+| `due-tomorrow` | `tm` | `tm` | Move the due date to tomorrow |
+| `due-next-week` | `tw` | `tw` | Move the due date to next Monday |
+| `due-none` | `tn` | `tn` | Remove the due date |
+| `postpone-overdue` | `to` | `to` | Move every overdue task to today |
 | `toggle-fold` | `za`, `<Space>` | `<Space>` | Fold or unfold the focused row |
 | `open-all-folds` | `zR` | `zR` | Unfold every row |
 | `close-all-folds` | `zM` | `zM` | Fold every row |
@@ -72,10 +84,19 @@ While the add-task form or a prompt has a text field, a character typed without 
 | `toggle-complete` | `x` | `<C-x>` | Complete the task, or reopen it |
 | `add-task` | `a` | `<C-a>` | Add a task |
 | `edit-priority` | `p` | `p` | Change the priority |
-| `edit-due-date` | `d` | `d` | Set or clear the due date |
+| `edit-due-date` | `d`, `td` | `d`, `td` | Set or clear the due date |
 | `edit-content` | `e` | `e` | Edit the content |
 | `edit-description` | `E` | `E` | Edit the description |
 | `comment` | `c` | `c` | Comment on the task |
+| `edit-labels` | `L` | `L` | Set the task's labels |
+| `move-task` | `m` | `m` | Move the task to another project or section |
+| `edit-deadline` | `D` | `D` | Set or clear the deadline |
+| `edit-reminders` | `r` | `r` | List, add and remove the task's reminders |
+| `due-today` | `tt` | `tt` | Move the due date to today |
+| `due-tomorrow` | `tm` | `tm` | Move the due date to tomorrow |
+| `due-next-week` | `tw` | `tw` | Move the due date to next Monday |
+| `due-none` | `tn` | `tn` | Remove the due date |
+| `postpone-overdue` | `to` | `to` | Move every overdue task to today |
 
 ## Projects and Labels (`[keys.browse]`)
 
@@ -97,6 +118,13 @@ While the add-task form or a prompt has a text field, a character typed without 
 | --- | --- | --- | --- |
 | `toggle-favourite` | `s` | `s` | Mark or unmark the project as a favourite |
 
+## Upcoming (`[keys.upcoming]`)
+
+| Action | Keys (vim) | Keys (standard) | Description |
+| --- | --- | --- | --- |
+| `next-week` | `]` | `]` | Show the next week |
+| `previous-week` | `[` | `[` | Show the previous week |
+
 ## Overlays (`[keys.overlay]`)
 
 | Action | Keys (vim) | Keys (standard) | Description |
@@ -115,6 +143,8 @@ While the add-task form or a prompt has a text field, a character typed without 
 | `pick-9` | `9` | `9` | Pick entry 9 of the list |
 | `confirm` | `y` | `y` | Confirm the question asked |
 | `decline` | `n` | `n` | Cancel the question asked |
-| `next-field` | `<Tab>` | `<Tab>` | Move to the next field |
-| `previous-field` | `<S-Tab>` | `<S-Tab>` | Move to the previous field |
 | `close` | `<Esc>` | `<Esc>` | Close the top overlay or step back |
+| `edit-config` | `e` | `e` | Open config.toml in $EDITOR |
+| `toggle-entry` | `<Tab>` | `<Tab>` | Mark or unmark the highlighted entry |
+| `toggle-search-completed` | `<C-t>` | `<C-t>` | Search the loaded completed tasks too, or stop |
+| `accept-completion` | `<Tab>` | `<Tab>` | Insert the highlighted completion |

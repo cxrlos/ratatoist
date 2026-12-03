@@ -1,16 +1,17 @@
 //! Merging sync responses into [`State`], and optimistic writes with their
 //! rollback.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use tracing::{error, info};
 
+use super::Effect;
 use super::failure::{ErrorKind, Failure, LoadError};
 use super::state::{Pane, State, SyncHealth};
 use super::store::{Store, Table};
+use super::undo::UndoEntry;
 use super::view::{cycles, parents};
-use super::{Effect, Modal};
-use crate::todoist::model::{Folder, Project, Task, UserInfo};
+use crate::todoist::model::{Folder, Project, Reminder, Task, UserInfo};
 use crate::todoist::sync::{SyncCommand, SyncCommandResult, SyncRequest, SyncResponse};
 use crate::todoist::{ClientError, CompletedQuery};
 
@@ -33,21 +34,61 @@ pub enum OptimisticOp {
         project_id: String,
         before: Box<Project>,
     },
+    /// A move of `task_id`, which took its open subtasks along: `before`
+    /// holds each of them as it was, the moved task first.
+    TasksMoved {
+        task_id: String,
+        before: Vec<Task>,
+    },
+    ReminderAdded {
+        temp_id: String,
+    },
+    ReminderDeleted {
+        before: Box<Reminder>,
+    },
 }
 
 impl OptimisticOp {
-    /// The task whose row a pending sync delta must not overwrite.
-    fn task(&self) -> Option<&str> {
+    /// The tasks whose rows a pending sync delta must not overwrite.
+    fn tasks(&self) -> Vec<&str> {
         match self {
-            OptimisticOp::TaskUpdated { task_id, .. } => Some(task_id),
-            OptimisticOp::TaskAdded { temp_id } => Some(temp_id),
-            OptimisticOp::CommentAdded { .. } | OptimisticOp::ProjectUpdated { .. } => None,
+            OptimisticOp::TaskUpdated { task_id, .. } => vec![task_id],
+            OptimisticOp::TaskAdded { temp_id } => vec![temp_id],
+            OptimisticOp::TasksMoved { before, .. } => {
+                before.iter().map(|task| task.id.as_str()).collect()
+            }
+            OptimisticOp::CommentAdded { .. }
+            | OptimisticOp::ProjectUpdated { .. }
+            | OptimisticOp::ReminderAdded { .. }
+            | OptimisticOp::ReminderDeleted { .. } => Vec::new(),
+        }
+    }
+
+    /// Whether the write holds the row of the task `id`.
+    fn holds(&self, id: &str) -> bool {
+        self.tasks().contains(&id)
+    }
+
+    /// The tasks as they were before the write.
+    fn snapshots(&self) -> &[Task] {
+        match self {
+            OptimisticOp::TaskUpdated { before, .. } => std::slice::from_ref(before),
+            OptimisticOp::TasksMoved { before, .. } => before,
+            _ => &[],
+        }
+    }
+
+    fn snapshots_mut(&mut self) -> &mut [Task] {
+        match self {
+            OptimisticOp::TaskUpdated { before, .. } => std::slice::from_mut(before),
+            OptimisticOp::TasksMoved { before, .. } => before,
+            _ => &mut [],
         }
     }
 }
 
 /// What a full sync reads: at startup and on a forced re-sync.
-const FULL_SYNC_RESOURCES: [&str; 10] = [
+const FULL_SYNC_RESOURCES: [&str; 11] = [
     "items",
     "projects",
     "sections",
@@ -58,6 +99,7 @@ const FULL_SYNC_RESOURCES: [&str; 10] = [
     "folders",
     "reminders",
     "user",
+    "user_plan_limits",
 ];
 
 /// What an incremental sync reads.
@@ -126,31 +168,82 @@ pub(crate) fn new_uuid() -> String {
 
 impl State {
     /// Records `op` under the command's uuid and asks the runtime to send the
-    /// command, alone. One command per flush: the rollback snapshots are
-    /// absolute `before` values that do not compose when two edits of the
-    /// same task share a flush. A new write to a task clears its failed
-    /// mark.
+    /// command, alone: [`State::send_commands`] with one write.
     pub(crate) fn send_command(
         &mut self,
         command: SyncCommand,
         op: Option<OptimisticOp>,
         effects: &mut Vec<Effect>,
     ) {
-        let action = self.describe(&command, op.as_ref());
-        if let Some(task_id) = command_task(&command) {
-            self.rolled_back.remove(task_id);
+        self.send_commands(vec![(command, op)], effects);
+    }
+
+    /// Records each write's `op` under its command's uuid and asks the
+    /// runtime to send the commands in one flush. Every command names a
+    /// different task: the rollback snapshots are absolute `before` values
+    /// that do not compose when two edits of the same task share a flush.
+    /// A rejected command rolls back only its own write; a failed flush
+    /// rolls back all of them. A new write to a task clears its failed
+    /// mark.
+    /// The undoable writes among them join the undo stack as one entry.
+    pub(crate) fn send_commands(
+        &mut self,
+        writes: Vec<(SyncCommand, Option<OptimisticOp>)>,
+        effects: &mut Vec<Effect>,
+    ) {
+        let actions: Vec<String> = writes
+            .iter()
+            .map(|(command, op)| self.describe(command, op.as_ref()))
+            .collect();
+        let named: Vec<_> = writes
+            .iter()
+            .zip(&actions)
+            .map(|((command, op), action)| (command, op.as_ref(), action.as_str()))
+            .collect();
+        if let Some(entry) = UndoEntry::of(self, &named) {
+            self.undo_stack.push(entry);
         }
-        self.pending_actions.insert(command.uuid.clone(), action);
-        if let Some(op) = op {
-            self.temp_id_pending.insert(command.uuid.clone(), op);
-            self.pending_order.push(command.uuid.clone());
+        self.send_unrecorded(writes, effects);
+    }
+
+    /// [`State::send_commands`] for writes that never join the undo stack:
+    /// an undo's own.
+    pub(crate) fn send_unrecorded(
+        &mut self,
+        writes: Vec<(SyncCommand, Option<OptimisticOp>)>,
+        effects: &mut Vec<Effect>,
+    ) {
+        debug_assert!(
+            {
+                let mut seen = HashSet::new();
+                writes
+                    .iter()
+                    .filter_map(|(command, _)| command_task(command))
+                    .all(|task| seen.insert(task))
+            },
+            "two commands of one flush name the same task"
+        );
+        let mut commands = Vec::with_capacity(writes.len());
+        for (command, op) in writes {
+            let action = self.describe(&command, op.as_ref());
+            if let Some(task_id) = command_task(&command) {
+                self.rolled_back.remove(task_id);
+            }
+            self.pending_actions.insert(command.uuid.clone(), action);
+            if let Some(op) = op {
+                self.temp_id_pending.insert(command.uuid.clone(), op);
+                self.pending_order.push(command.uuid.clone());
+            }
+            commands.push(command);
         }
-        effects.push(Effect::SendCommands(vec![command]));
+        if !commands.is_empty() {
+            effects.push(Effect::SendCommands(commands));
+        }
     }
 
     /// Takes the write with `uuid` out of the pending ones, with the place
     /// it held among them, oldest first.
-    fn take_pending(&mut self, uuid: &str) -> Option<(usize, OptimisticOp)> {
+    pub(crate) fn take_pending(&mut self, uuid: &str) -> Option<(usize, OptimisticOp)> {
         let op = self.temp_id_pending.remove(uuid)?;
         let at = self.pending_order.iter().position(|u| u == uuid);
         if let Some(at) = at {
@@ -159,26 +252,28 @@ impl State {
         Some((at.unwrap_or(self.pending_order.len()), op))
     }
 
-    /// The writes sent after the rolled-back `op`, to the same task or
-    /// project, now start from `op`'s snapshot: `op` never happened.
+    /// The writes sent after the rolled-back `op`, to the same tasks or
+    /// project, now start from `op`'s snapshots: `op` never happened.
     fn rebase_later_writes(&mut self, from: usize, op: &OptimisticOp) {
         for uuid in self.pending_order.iter().skip(from) {
-            match (self.temp_id_pending.get_mut(uuid), op) {
-                (
-                    Some(OptimisticOp::TaskUpdated { task_id, before }),
-                    OptimisticOp::TaskUpdated {
-                        task_id: rolled_back,
-                        before: snapshot,
-                    },
-                ) if task_id == rolled_back => before.clone_from(snapshot),
-                (
-                    Some(OptimisticOp::ProjectUpdated { project_id, before }),
-                    OptimisticOp::ProjectUpdated {
-                        project_id: rolled_back,
-                        before: snapshot,
-                    },
-                ) if project_id == rolled_back => before.clone_from(snapshot),
-                _ => {}
+            let Some(later) = self.temp_id_pending.get_mut(uuid) else {
+                continue;
+            };
+            for before in later.snapshots_mut() {
+                if let Some(snapshot) = op.snapshots().iter().find(|s| s.id == before.id) {
+                    before.clone_from(snapshot);
+                }
+            }
+            if let (
+                OptimisticOp::ProjectUpdated { project_id, before },
+                OptimisticOp::ProjectUpdated {
+                    project_id: rolled_back,
+                    before: snapshot,
+                },
+            ) = (later, op)
+                && project_id == rolled_back
+            {
+                before.clone_from(snapshot);
             }
         }
     }
@@ -271,7 +366,7 @@ impl State {
             self.websocket_url = user.websocket_url.clone();
         }
         let ops = &self.temp_id_pending;
-        let in_flight = |id: &str| !full && ops.values().any(|op| op.task() == Some(id));
+        let in_flight = |id: &str| !full && ops.values().any(|op| op.holds(id));
         let mut merged = self.store.merge(resp, in_flight);
         if let Some(before) = &merged.replaced_tasks {
             self.parked.clear();
@@ -289,7 +384,7 @@ impl State {
             // for a task still in flight.
             let ops = &self.temp_id_pending;
             self.pending_due
-                .retain(|id, _| ops.values().any(|op| op.task() == Some(id)));
+                .retain(|id, _| ops.values().any(|op| op.holds(id)));
         }
         for id in &merged.tasks {
             self.rolled_back.remove(id);
@@ -316,7 +411,7 @@ impl State {
     /// which Todoist does not know yet.
     fn keep_writes_in_flight(&mut self, before: &Table<Task>) {
         let ops = &self.temp_id_pending;
-        let held: HashSet<&str> = ops.values().filter_map(OptimisticOp::task).collect();
+        let held: HashSet<&str> = ops.values().flat_map(OptimisticOp::tasks).collect();
         for id in held {
             let Some(local) = before.by_id(id) else {
                 continue;
@@ -390,10 +485,8 @@ impl State {
     /// Focuses the task `focused` again when it is still visible, else the
     /// nearest row. When the detail shows and now shows another task, its
     /// comments load as opening it would.
-    fn keep_focus_on(&mut self, focused: Option<String>, effects: &mut Vec<Effect>) {
-        let position = focused
-            .as_ref()
-            .and_then(|id| self.visible_tasks().iter().position(|task| &task.id == id));
+    pub(crate) fn keep_focus_on(&mut self, focused: Option<String>, effects: &mut Vec<Effect>) {
+        let position = focused.as_ref().and_then(|id| self.task_row(id));
         match position {
             Some(position) => self.selected_task = position,
             None => self.clamp_selected_task(),
@@ -421,7 +514,7 @@ impl State {
         self.mark_cache_dirty();
     }
 
-    fn mark_cache_dirty(&mut self) {
+    pub(crate) fn mark_cache_dirty(&mut self) {
         self.cache_dirty_since
             .get_or_insert_with(|| self.now.timestamp());
     }
@@ -446,6 +539,7 @@ impl State {
         self.rolled_back.clear();
         self.pending_due.clear();
         self.parked.clear();
+        self.undo_stack.clear();
         self.loading = true;
         self.selected_task = 0;
         let request = full_sync_request();
@@ -554,13 +648,14 @@ impl State {
                     let Some((_, op)) = self.take_pending(uuid) else {
                         continue;
                     };
+                    self.undo_accepted(uuid, &op);
                     if let OptimisticOp::CommentAdded { task_id, .. } = &op {
                         let current = self.selected_task().map(|t| t.id.clone());
                         if current.as_deref() == Some(task_id.as_str()) {
                             refresh_comments_for = Some(task_id.clone());
                         }
                     }
-                    if let Some(task_id) = op.task() {
+                    for task_id in op.tasks() {
                         self.release_parked(task_id);
                     }
                 }
@@ -574,6 +669,7 @@ impl State {
             self.apply_temp_id_mapping(&temp_id, &real_id);
         }
         self.apply_sync_delta(resp, effects);
+        super::reminders::relist(self);
         if let Some(tid) = refresh_comments_for {
             self.fetch_comments(tid, effects);
         }
@@ -598,12 +694,14 @@ impl State {
         for failure in failures {
             self.report(failure);
         }
+        super::reminders::relist(self);
     }
 
     /// Restores what the write with `uuid` changed, and marks its task or
     /// project with `failure`. A state parked for the task while the write
     /// was in flight is newer than the snapshot, so it wins.
     fn roll_back(&mut self, uuid: &str, failure: &Failure) {
+        self.undo_dropped(uuid);
         let Some((at, op)) = self.take_pending(uuid) else {
             return;
         };
@@ -612,12 +710,12 @@ impl State {
             self.rolled_back_projects
                 .insert(project_id.clone(), failure.clone());
         }
-        let parked_for = op.task().map(str::to_owned);
-        if let Some(task_id) = self.revert_optimistic(op) {
+        let parked_for: Vec<String> = op.tasks().into_iter().map(str::to_owned).collect();
+        if let Some(task_id) = self.roll_back_optimistic(op) {
             self.pending_due.remove(&task_id);
             self.rolled_back.insert(task_id, failure.clone());
         }
-        if let Some(task_id) = parked_for {
+        for task_id in parked_for {
             self.release_parked(&task_id);
         }
     }
@@ -625,11 +723,7 @@ impl State {
     /// Applies the state an incremental sync parked for `task_id`, once no
     /// write to it is in flight.
     fn release_parked(&mut self, task_id: &str) {
-        if self
-            .temp_id_pending
-            .values()
-            .any(|op| op.task() == Some(task_id))
-        {
+        if self.temp_id_pending.values().any(|op| op.holds(task_id)) {
             return;
         }
         if let Some(task) = self.parked.remove(task_id) {
@@ -642,10 +736,6 @@ impl State {
     /// from the task or project as it was before `op` changed it.
     fn describe(&self, command: &SyncCommand, op: Option<&OptimisticOp>) -> String {
         let quoted = |name: &str| format!("\"{name}\"");
-        if command.r#type == "item_add" {
-            let content = command.args["content"].as_str().unwrap_or_default();
-            return format!("add {}", quoted(content));
-        }
         if command.r#type == "project_update" {
             let name = match op {
                 Some(OptimisticOp::ProjectUpdated { before, .. }) => Some(before.name.clone()),
@@ -661,16 +751,25 @@ impl State {
         }
         let verb = match command.r#type.as_str() {
             "item_close" | "item_complete" => "complete",
-            "item_reopen" | "item_uncomplete" => "reopen",
+            "item_reopen" | "item_uncomplete" | "item_update_date_complete" => "reopen",
             "item_update" => "edit",
             "item_delete" => "delete",
             "item_move" => "move",
             "note_add" => "comment on",
+            "reminder_add" => "add a reminder to",
+            "reminder_delete" => "remove a reminder from",
             other => return other.replace('_', " "),
+        };
+        let task_id = match op {
+            Some(OptimisticOp::ReminderDeleted { before }) => Some(before.item_id.as_str()),
+            _ => command_task(command),
         };
         let content = match op {
             Some(OptimisticOp::TaskUpdated { before, .. }) => Some(before.content.clone()),
-            _ => command_task(command)
+            Some(OptimisticOp::TasksMoved { before, .. }) => {
+                before.first().map(|task| task.content.clone())
+            }
+            _ => task_id
                 .and_then(|id| self.store.tasks.by_id(id))
                 .map(|t| t.content.clone()),
         };
@@ -680,56 +779,29 @@ impl State {
         }
     }
 
-    /// Gives the task or comment under `temp_id` its real id; a task a sync
-    /// already brought under that id replaces the optimistic one. Whatever
-    /// still names the task by its temp id follows: the prompt or picker
-    /// editing it, the writes to it still in flight with their snapshots,
-    /// and its typed due date, failed mark, parked state and comments.
+    /// Gives the comment or reminder under `temp_id` its real id: only
+    /// `note_add` and `reminder_add` create one under a temp id (quick add
+    /// is settled by its own answer).
     fn apply_temp_id_mapping(&mut self, temp_id: &str, real_id: &str) {
-        let tasks = &mut self.store.tasks;
-        if tasks.by_id(real_id).is_some() {
-            tasks.retain(|task| task.id != temp_id);
-        } else {
-            tasks.rekey(temp_id, real_id, |task, id| task.id = id.to_owned());
-        }
-        let rename = |id: &mut String| {
-            if id == temp_id {
-                real_id.clone_into(id);
-            }
-        };
-        if let Some(id) = &mut self.edit_task {
-            rename(id);
-        }
-        for modal in &mut self.modals {
-            if let Modal::Prompt(prompt) = modal {
-                rename(&mut prompt.task_id);
+        let reminders = &mut self.store.reminders;
+        if reminders.by_id(temp_id).is_some() {
+            if reminders.by_id(real_id).is_some() {
+                reminders.retain(|reminder| reminder.id != temp_id);
+            } else {
+                reminders.rekey(temp_id, real_id, |reminder, id| {
+                    id.clone_into(&mut reminder.id)
+                });
             }
         }
-        for op in self.temp_id_pending.values_mut() {
-            match op {
-                OptimisticOp::TaskUpdated { task_id, before } => {
-                    rename(task_id);
-                    rename(&mut before.id);
-                }
-                OptimisticOp::CommentAdded { task_id, .. } => rename(task_id),
-                OptimisticOp::TaskAdded { .. } | OptimisticOp::ProjectUpdated { .. } => {}
-            }
-        }
-        rekey(&mut self.pending_due, temp_id, real_id);
-        rekey(&mut self.rolled_back, temp_id, real_id);
-        rekey(&mut self.store.comments_by_task, temp_id, real_id);
         for c in &mut self.comments {
             if c.id == temp_id {
                 c.id = real_id.to_string();
             }
-            if c.item_id.as_deref() == Some(temp_id) {
-                c.item_id = Some(real_id.to_string());
-            }
         }
     }
 
-    /// Undoes `op`; the task whose row it changed, if it still has one.
-    fn revert_optimistic(&mut self, op: OptimisticOp) -> Option<String> {
+    /// Rolls back `op`; the task whose row it changed, if it still has one.
+    fn roll_back_optimistic(&mut self, op: OptimisticOp) -> Option<String> {
         match op {
             OptimisticOp::TaskAdded { temp_id } => {
                 self.store.tasks.retain(|t| t.id != temp_id);
@@ -738,6 +810,14 @@ impl State {
             OptimisticOp::TaskUpdated { task_id, before } => {
                 if let Some(t) = self.store.tasks.by_id_mut(&task_id) {
                     *t = *before;
+                }
+                Some(task_id)
+            }
+            OptimisticOp::TasksMoved { task_id, before } => {
+                for snapshot in before {
+                    if let Some(t) = self.store.tasks.by_id_mut(&snapshot.id) {
+                        *t = snapshot;
+                    }
                 }
                 Some(task_id)
             }
@@ -754,6 +834,16 @@ impl State {
                 }
                 self.sort_projects();
                 None
+            }
+            OptimisticOp::ReminderAdded { temp_id } => self
+                .store
+                .reminders
+                .remove(&temp_id)
+                .map(|reminder| reminder.item_id),
+            OptimisticOp::ReminderDeleted { before } => {
+                let task_id = before.item_id.clone();
+                self.store.reminders.upsert(*before);
+                Some(task_id)
             }
         }
     }
@@ -783,6 +873,7 @@ impl State {
         self.pending_order.clear();
         self.pending_actions.clear();
         self.parked.clear();
+        self.undo_stack.clear();
         let request = full_sync_request();
         self.sync_token = request.sync_token.clone();
         // Written with token `*`, the cache is deleted: what it holds may be
@@ -929,12 +1020,6 @@ impl State {
 }
 
 /// Moves the entry under `from` to `to`.
-fn rekey<V>(map: &mut HashMap<String, V>, from: &str, to: &str) {
-    if let Some(value) = map.remove(from) {
-        map.insert(to.to_owned(), value);
-    }
-}
-
 /// The task `command` writes to, if it names one.
 fn command_task(command: &SyncCommand) -> Option<&str> {
     let args = &command.args;
@@ -992,6 +1077,15 @@ mod tests {
 
         assert!(reads(full_sync_request().resource_types));
         assert!(reads(incremental_sync_request("token").resource_types));
+    }
+
+    #[test]
+    fn only_the_full_and_startup_syncs_read_the_plan_limits() {
+        let reads = |types: Vec<String>| types.iter().any(|t| t == "user_plan_limits");
+
+        assert!(reads(full_sync_request().resource_types));
+        assert!(reads(super::startup_sync_request("token").resource_types));
+        assert!(!reads(incremental_sync_request("token").resource_types));
     }
 
     #[test]

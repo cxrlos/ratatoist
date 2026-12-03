@@ -1,0 +1,47 @@
+{
+  "full_sync": false,
+  "sync_token": "hypothetical-sync-token-0004",
+  "sync_status": {
+    "COMMAND_UUID": "ok"
+  },
+  "temp_id_mapping": {},
+  "projects": [],
+  "sections": [],
+  "items": [
+    {
+      "id": "t-seedlings",
+      "user_id": "u-mara",
+      "project_id": "p-garden",
+      "content": "Water the seedlings",
+      "description": "",
+      "priority": 1,
+      "due": {
+        "date": "2026-11-24",
+        "timezone": null,
+        "string": "every 2 days",
+        "lang": "en",
+        "is_recurring": true
+      },
+      "deadline": null,
+      "duration": null,
+      "parent_id": null,
+      "child_order": 41,
+      "section_id": null,
+      "day_order": -1,
+      "is_collapsed": false,
+      "labels": ["quick"],
+      "added_by_uid": "u-mara",
+      "assigned_by_uid": null,
+      "responsible_uid": null,
+      "checked": false,
+      "is_deleted": false,
+      "added_at": "2026-10-24T08:00:00.000000Z",
+      "updated_at": "2026-11-23T09:00:00.000000Z",
+      "completed_at": null,
+      "completed_by_uid": null,
+      "note_count": 0
+    }
+  ],
+  "labels": [],
+  "notes": []
+}

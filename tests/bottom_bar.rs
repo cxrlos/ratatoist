@@ -105,10 +105,10 @@ fn picker(size: (u16, u16)) -> App<TestBackend> {
     app
 }
 
-/// The comment prompt, a text field.
+/// The due date prompt, a text field.
 fn text_field(size: (u16, u16)) -> App<TestBackend> {
     let mut app = list(size);
-    send(&mut app, [key('c')]);
+    send(&mut app, [key('d')]);
     assert!(matches!(app.state().top_modal(), Some(Modal::Prompt(_))));
     app
 }
@@ -206,11 +206,14 @@ fn a_text_field_leaves_out_the_keys_that_would_type() {
 
 #[test]
 fn an_overlay_leaves_the_bar_keys_accented() {
-    let mut form = list(NARROW);
-    send(&mut form, [key('a')]);
-    assert!(matches!(form.state().top_modal(), Some(Modal::Form(_))));
+    let mut quick_add = list(NARROW);
+    send(&mut quick_add, [key('a')]);
+    assert!(matches!(
+        quick_add.state().top_modal(),
+        Some(Modal::QuickAdd(_))
+    ));
 
-    for app in [picker(NARROW), text_field(NARROW), form] {
+    for app in [picker(NARROW), text_field(NARROW), quick_add] {
         assert_eq!(fg_of(&app, "Esc close"), accent(&app));
     }
 }
@@ -232,7 +235,7 @@ fn no_view_or_component_writes_a_key_hint() {
         include_str!("../src/ui/list.rs"),
         include_str!("../src/ui/browse.rs"),
         include_str!("../src/ui/prompt.rs"),
-        include_str!("../src/ui/task_form.rs"),
+        include_str!("../src/ui/quick_add.rs"),
         include_str!("../src/ui/picker.rs"),
         include_str!("../src/ui/confirm.rs"),
     ];

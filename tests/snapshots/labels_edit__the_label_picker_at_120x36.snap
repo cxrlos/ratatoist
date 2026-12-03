@@ -1,31 +1,31 @@
 ---
-source: tests/add_task.rs
-expression: drawn(&app)
+source: tests/labels_edit.rs
+expression: app.backend()
 ---
 " [1] Inbox │ [2] Today │ [3] Upcoming │ [4] Projects │ [5] Labels                                polling, synced 0s ago "
 "┏Inbox━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓┌Inbox─────────────────────────────────────────┐"
 "┃› ○ Call the plumber about the leaking tap  @phone  ✉1    today ▮▮▯ P2┃│Call the plumber about the leaking tap        │"
 "┃  ○ Return the library books  @errand                    Nov 21 ▮▯▯ P3┃│                                              │"
 "┃  ○ Renew the bike insurance  @computer                  Nov 28 ··· P4┃│State     ○ Open                              │"
-"┃  ○ 買い物リストを作る  @quick  ⚑ tomorrow                today ··· P4┃│Priority  ▮▮▯ P2                              │" Hidden by multi-width symbols: [(6, " "), (8, " "), (10, " "), (12, " "), (14, " "), (16, " "), (18, " "), (20, " "), (22, " ")]
+"┃  ○ 買い物リストを作る  @quick  ⚑ tomorrow                today ··· P4┃│Priority  ▮▮▯ P2                              │" Hidden by multi-width symbols: [(6, "e"), (8, " "), (10, "h"), (12, "e"), (14, " "), (16, "u"), (18, "t"), (20, "s"), (22, "f")]
 "┃  ○ Réserver la crêperie pour l'anniversaire de Zoé  @p… Nov 26 ▮▮▯ P2┃│Due       today (Mon Nov 23)                  │"
 "┃  ○ Write down every idea from Sunday's walk before they fade:… ··· P4┃│Duration  15 min                              │"
-"┃  ○ 🎂 Order a cake for Saturday  @errand          Nov 27 12:00 ▮▮▮ P1┃│Reminders today 14:00                         │" Hidden by multi-width symbols: [(6, " ")]
-"┃  ○ Reply to Teo about the weekend  @waiting          yesterday ▮▯▯ P3┃│Labels    phone                               │"
-"┃                                                                      ┃│                                              │"
-"┃                                    ┌ Project of Prune the roses ───────────────┐en tap drips all night.              │"
-"┃                                    │ > type to filter                          │er Thursday morning works.           │"
-"┃                                    │ 1 ▣ Inbox                                 │                                     │"
-"┃                           ┌ Add tas│ 2 # Home                                  │─────────┐                           │"
-"┃                           │ Content│ 3 # Kitchen renovation                    │         │14 hours ago               │"
-"┃                           │ Priorit│ 4 # Reading                               │         │.                          │"
-"┃                           │ Due    │ 5 # Fitness                               │         │                           │"
-"┃                           │ Project│ 6 # Garden ✓                              │         │                           │"
-"┃                           └ Tab/S-T│ 7 # Atlas redesign                        │─────────┘                           │"
-"┃                                    │ 8 # Harbor app                            │ None                                │"
-"┃                                    └ Down/Up select  Enter choose  Esc close ──┘ None                                │"
-"┃                                                                      ┃│Created   2026-10-24 08:00 (4 weeks ago)      │"
-"┃                                                                      ┃│                                              │"
+"┃  ○ 🎂 Order a cake for Saturday  @errand          Nov 27 12:00 ▮▮▮ P1┃│Reminders today 14:00                         │" Hidden by multi-width symbols: [(6, "e")]
+"┃  ○ Reply to Teo about the weeke┌ Labels of Call the plumber about the leaking tap ──┐e                               │"
+"┃                                │ > type to filter                                   │                                │"
+"┃                                │ 1 [ ] deep-work                                    │p drips all night.              │"
+"┃                                │ 2 [ ] errand                                       │ursday morning works.           │"
+"┃                                │ 3 [x] phone                                        │                                │"
+"┃                                │ 4 [ ] quick                                        │                                │"
+"┃                                │ 5 [ ] waiting                                      │u) · 14 hours ago               │"
+"┃                                │ 6 [ ] computer                                     │ 8:30.                          │"
+"┃                                │ 7 [ ] reading                                      │                                │"
+"┃                                │ 8 [ ] review                                       │                                │"
+"┃                                │ 9 [ ] health                                       │x                               │"
+"┃                                │   [ ] outdoors                                     │                                │"
+"┃                                │   [ ] 15min                                        │                                │"
+"┃                                │   [ ] someday                                      │-10-24 08:00 (4 weeks ago)      │"
+"┃                                └ Down/Up select  Tab mark  Enter apply  Esc close ──┘                                │"
 "┃                                                                      ┃│                                              │"
 "┃                                                                      ┃│                                              │"
 "┃                                                                      ┃│                                              │"
@@ -36,5 +36,5 @@ expression: drawn(&app)
 "┃                                                                      ┃│                                              │"
 "┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛└──────────────────────────────────────────────┘"
 " Move │ Down/Up move                                                                                                    "
-" Do   │ Enter choose │ Esc close                                                                                        "
+" Do   │ Enter apply  │ Esc close │ Tab mark                                                                             "
 "                                                                                                                        "

@@ -1,4 +1,4 @@
-use super::{ACTIONS, Context, Key, KeySequence, Preset};
+use super::{ACTIONS, Context, Key, KeySequence, OverlayKind, Preset, spec};
 use crate::app::Action;
 
 /// What a binding does: run an action, or nothing at all. A `noop` binding
@@ -52,6 +52,30 @@ struct Binding {
 pub struct Keymap {
     preset: Preset,
     bindings: Vec<Binding>,
+}
+
+/// The kinds of overlay `binding`'s action applies to; none for a noop or
+/// an action outside the overlays, which then applies to every one.
+fn overlays(binding: &Binding) -> &'static [OverlayKind] {
+    match binding.target {
+        Target::Action(action) if binding.context == Context::Overlay => {
+            spec(action).map_or(&[], |spec| spec.overlays)
+        }
+        _ => &[],
+    }
+}
+
+/// Whether `binding` can run over `overlay`.
+fn applies(binding: &Binding, overlay: Option<OverlayKind>) -> bool {
+    let kinds = overlays(binding);
+    overlay.is_none_or(|kind| kinds.is_empty() || kinds.contains(&kind))
+}
+
+/// Whether no kind of overlay takes both `a` and `b`, so they can share a
+/// key.
+fn overlays_differ(a: &Binding, b: &Binding) -> bool {
+    let (a, b) = (overlays(a), overlays(b));
+    !a.is_empty() && !b.is_empty() && a.iter().all(|kind| !b.contains(kind))
 }
 
 impl Default for Keymap {
@@ -111,12 +135,27 @@ impl Keymap {
         self.preset
     }
 
-    /// What `keys` do in `contexts`, which are searched in order.
-    pub fn resolve(&self, contexts: &[Context], keys: &[Key]) -> Resolution {
-        match self.exact(contexts, keys).map(|binding| binding.target) {
+    /// What `keys` do in `contexts`, which are searched in order, with
+    /// `overlay` on top, if any. An overlay key bound to actions for
+    /// different kinds of overlay, as Tab, runs the one for this kind.
+    pub fn resolve(
+        &self,
+        contexts: &[Context],
+        overlay: Option<OverlayKind>,
+        keys: &[Key],
+    ) -> Resolution {
+        let found = contexts.iter().find_map(|&context| {
+            self.bindings
+                .iter()
+                .find(|b| b.context == context && b.keys.keys() == keys && applies(b, overlay))
+        });
+        match found.map(|binding| binding.target) {
             Some(Target::Action(action)) => Resolution::Action(action),
             Some(Target::Noop) => Resolution::Unbound,
-            None if self.live(contexts).any(|b| b.keys.keys().starts_with(keys)) => {
+            None if self
+                .live(contexts)
+                .any(|b| b.keys.keys().starts_with(keys) && applies(b, overlay)) =>
+            {
                 Resolution::Prefix
             }
             None => Resolution::Unbound,
@@ -165,14 +204,18 @@ impl Keymap {
     }
 
     /// Whether pressing `binding`'s keys in `contexts` runs it: nothing
-    /// earlier claims the same keys, and no shorter prefix of them is bound.
+    /// earlier claims the same keys over the same overlays, and no shorter
+    /// prefix of them is bound.
     fn reaches(&self, contexts: &[Context], binding: &Binding) -> bool {
         let keys = binding.keys.keys();
+        let first = contexts.iter().find_map(|&context| {
+            self.bindings.iter().find(|b| {
+                b.context == context && b.keys.keys() == keys && !overlays_differ(b, binding)
+            })
+        });
         matches!(binding.target, Target::Action(_))
             && (1..keys.len()).all(|len| self.exact(contexts, &keys[..len]).is_none())
-            && self
-                .exact(contexts, keys)
-                .is_some_and(|first| std::ptr::eq(first, binding))
+            && first.is_some_and(|first| std::ptr::eq(first, binding))
     }
 
     fn exact(&self, contexts: &[Context], keys: &[Key]) -> Option<&Binding> {
@@ -181,5 +224,33 @@ impl Keymap {
                 .iter()
                 .find(|b| b.context == context && b.keys.keys() == keys)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crossterm::event::KeyCode;
+
+    use super::{Context, Key, Keymap, Resolution};
+    use crate::app::Action;
+    use crate::keys::OverlayKind;
+
+    #[test]
+    fn a_key_shared_by_overlays_runs_the_action_for_the_one_on_top() {
+        let keymap = Keymap::default();
+        let tab = [Key::named(KeyCode::Tab)];
+        let resolve = |kind| keymap.resolve(&[Context::Overlay], Some(kind), &tab);
+
+        assert_eq!(
+            resolve(OverlayKind::QuickAdd),
+            Resolution::Action(Action::AcceptCompletion)
+        );
+        assert_eq!(
+            resolve(OverlayKind::MultiList),
+            Resolution::Action(Action::ToggleEntry)
+        );
+        assert_eq!(resolve(OverlayKind::List), Resolution::Unbound);
+        let keys = keymap.keys_for(Action::ToggleEntry, &[Context::Overlay]);
+        assert_eq!(keys.len(), 1, "Tab shows as the key that marks");
     }
 }

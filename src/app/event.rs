@@ -1,4 +1,6 @@
 use crossterm::event::KeyEvent;
+
+use super::compose::Writing;
 use semver::Version;
 
 use crate::config_write::ThemeNotSaved;
@@ -31,6 +33,11 @@ pub enum Event {
         uuids: Vec<String>,
         result: Result<Box<SyncResponse>, ClientError>,
     },
+    /// The answer to [`super::Effect::QuickAdd`]: the task Todoist added.
+    QuickAdded {
+        request: String,
+        result: Result<Box<Task>, ClientError>,
+    },
     /// The answer to [`super::Effect::FetchComments`].
     Comments {
         task_id: String,
@@ -56,6 +63,16 @@ pub enum Event {
         slug: String,
         result: Result<(), ThemeNotSaved>,
     },
+    /// The answer to [`super::Effect::OpenEditor`]: what the editor saved,
+    /// or why it could not run or exited non-zero.
+    EditorClosed {
+        writing: Writing,
+        result: Result<String, String>,
+    },
+    /// The answer to [`super::Effect::EditConfig`]: `config.toml` read
+    /// again, `None` when the editor left it unchanged, or why it could not
+    /// be opened or read.
+    ConfigEdited(Result<Option<Box<crate::config::Config>>, String>),
     /// SIGINT, SIGTERM or SIGHUP: quit through the normal path.
     Shutdown,
 }

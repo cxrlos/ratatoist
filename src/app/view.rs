@@ -11,6 +11,7 @@ use jiff::tz::TimeZone;
 use super::browse::LabelRow;
 use super::state::{COUNTED_FILTERS, ListFilter, OverviewStats, Pane, Screen, Sort, State};
 use super::store::{Keyed, Table};
+use super::upcoming;
 use crate::todoist::model::{Priority, Project, Task};
 use crate::ui::dates::{self, DueBucket};
 
@@ -33,6 +34,8 @@ struct ListKey {
     selected_project: usize,
     opened_label: Option<String>,
     overdue_folded: bool,
+    upcoming_week: u16,
+    upcoming_days: u8,
 }
 
 /// Where a row's task is: at a position of the store's tasks, or of the
@@ -46,7 +49,15 @@ enum At {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Row {
     Header(Group),
-    Task { at: At, depth: usize },
+    Task {
+        at: At,
+        depth: usize,
+    },
+    /// A store task on its deadline's day of Upcoming, apart from its due
+    /// day.
+    Deadline(usize),
+    /// The one row of an Upcoming day with nothing due.
+    NothingDue,
 }
 
 /// The lists derived from the store and the list state.
@@ -275,6 +286,8 @@ impl State {
             selected_project: self.selected_project,
             opened_label: self.opened_label.clone(),
             overdue_folded: self.overdue_section_collapsed,
+            upcoming_week: self.upcoming_week,
+            upcoming_days: self.upcoming_days,
         }
     }
 
@@ -285,7 +298,8 @@ impl State {
             .iter()
             .filter_map(|row| match row {
                 Row::Task { at, .. } => Some(*at),
-                Row::Header(_) => None,
+                Row::Deadline(at) => Some(At::Store(*at)),
+                Row::Header(_) | Row::NothingDue => None,
             })
             .collect();
         let default_count = if key.filter == ListFilter::default() {
@@ -293,7 +307,7 @@ impl State {
         } else {
             self.rows_with(&tree, ListFilter::default())
                 .iter()
-                .filter(|row| matches!(row, Row::Task { .. }))
+                .filter(|row| row.is_task())
                 .count()
         };
         let completed_of = self.list_project().map(|p| p.id.clone());
@@ -427,7 +441,6 @@ impl State {
         }
         match self.screen {
             Screen::Today => "Nothing due today.".to_owned(),
-            Screen::Upcoming => "Nothing due in the next seven days.".to_owned(),
             _ => format!("No tasks in {}.", self.list_title()),
         }
     }
@@ -502,6 +515,29 @@ impl State {
         })
     }
 
+    /// Where task `id` is among the task rows of the list on screen: its
+    /// row on its due day before its row on its deadline's day.
+    pub(crate) fn task_row(&self, id: &str) -> Option<usize> {
+        self.with_lists(|lists| {
+            let mut on_deadline = None;
+            let rows = lists.rows.iter().filter(|row| row.is_task());
+            for (index, row) in rows.enumerate() {
+                let (at, due_row) = match row {
+                    Row::Task { at, .. } => (*at, true),
+                    Row::Deadline(at) => (At::Store(*at), false),
+                    Row::Header(_) | Row::NothingDue => continue,
+                };
+                if self.task_at(lists, at).is_some_and(|task| task.id == id) {
+                    if due_row {
+                        return Some(index);
+                    }
+                    on_deadline.get_or_insert(index);
+                }
+            }
+            on_deadline
+        })
+    }
+
     /// The rows of the task list on the current screen, group headers and
     /// tasks, in order. Empty while a tree has the focus.
     pub fn list_rows(&self) -> Vec<ListRow<'_>> {
@@ -515,6 +551,8 @@ impl State {
                         task,
                         depth: *depth,
                     }),
+                    Row::Deadline(at) => self.store.tasks.get(*at).map(ListRow::Deadline),
+                    Row::NothingDue => Some(ListRow::NothingDue),
                 })
                 .collect()
         })
@@ -531,7 +569,7 @@ impl State {
             } else {
                 self.rows_with(&lists.tree, filter)
                     .iter()
-                    .filter(|row| matches!(row, Row::Task { .. }))
+                    .filter(|row| row.is_task())
                     .count()
             }
         })
@@ -560,39 +598,75 @@ impl State {
         }
     }
 
-    /// Open tasks due today or in the six days after, by day, then by
-    /// their order in the project. Subtasks are left out, as on Today.
-    fn upcoming_with(&self, tree: &Tree, filter: ListFilter) -> Vec<usize> {
+    /// Upcoming: the Overdue group while it starts today, which folds,
+    /// then every day of its range under a header, a day with nothing due
+    /// too. A task shows on its due day, and also on its deadline's day
+    /// when that is another day of the range; a task with a deadline and no
+    /// due date shows on its deadline's day only. Within a day, the tasks
+    /// due come by time, then by their order in the project, and the
+    /// deadlines after them. Subtasks are left out, as on Today.
+    fn upcoming_rows(&self, tree: &Tree, filter: ListFilter) -> Vec<Row> {
+        let days = upcoming::days(self);
+        let (Some(&first), Some(&last)) = (days.first(), days.last()) else {
+            return Vec::new();
+        };
+        if filter == ListFilter::Completed {
+            return Vec::new();
+        }
         let tasks = &self.store.tasks;
-        let mut upcoming: Vec<usize> = (0..tasks.len())
-            .filter(|&at| {
-                self.narrowed_to(tree, at, ListFilter::DueThisWeek)
-                    && self.in_cross_project_list(tree, at, filter)
-            })
-            .collect();
-        upcoming.sort_by(|&a, &b| {
-            let (a, b) = (&tasks[a], &tasks[b]);
+        let in_range = |day: &Date| (first..=last).contains(day);
+        let mut overdue = Vec::new();
+        let mut due_on: HashMap<Date, Vec<usize>> = HashMap::new();
+        let mut deadline_on: HashMap<Date, Vec<usize>> = HashMap::new();
+        for (at, task) in tasks.iter().enumerate() {
+            if !self.in_cross_project_list(tree, at, filter) {
+                continue;
+            }
+            let due = self.due_day(task);
+            if first == self.today && self.due_bucket(task) == DueBucket::Overdue {
+                overdue.push(at);
+            }
+            if let Some(day) = due.filter(in_range) {
+                due_on.entry(day).or_default().push(at);
+            }
+            if let Some(day) = deadline_day(task)
+                .filter(in_range)
+                .filter(|day| due != Some(*day))
+            {
+                deadline_on.entry(day).or_default().push(at);
+            }
+        }
+        let by_due = |a: &usize, b: &usize| {
+            let (a, b) = (&tasks[*a], &tasks[*b]);
             let day = |t: &Task| (self.due_day(t), t.due.as_ref().map(|d| d.date.clone()));
             day(a).cmp(&day(b)).then(a.child_order.cmp(&b.child_order))
-        });
-        upcoming
-    }
-
-    /// The Upcoming tasks under a header for each day.
-    fn upcoming_rows(&self, tree: &Tree, filter: ListFilter) -> Vec<Row> {
-        let tasks = self.upcoming_with(tree, filter);
-        let day_of = |at: usize| self.store.tasks.get(at).and_then(|task| self.due_day(task));
-        let mut rows = Vec::with_capacity(tasks.len() + 7);
-        let mut index = 0;
-        while let Some(&first) = tasks.get(index) {
-            let day = day_of(first);
-            let group: Vec<usize> = tasks[index..]
-                .iter()
-                .take_while(|&&at| day_of(at) == day)
-                .copied()
-                .collect();
-            index += group.len();
-            push_group(&mut rows, GroupKind::Day(day), false, group);
+        };
+        overdue.sort_by(by_due);
+        let mut rows = Vec::with_capacity(overdue.len() + 2 * days.len());
+        push_group(
+            &mut rows,
+            GroupKind::Overdue,
+            self.overdue_section_collapsed,
+            overdue,
+        );
+        for day in days {
+            let mut due = due_on.remove(&day).unwrap_or_default();
+            due.sort_by(by_due);
+            let mut deadlines = deadline_on.remove(&day).unwrap_or_default();
+            deadlines.sort_by_key(|&at| tasks[at].child_order);
+            rows.push(Row::Header(Group {
+                kind: GroupKind::Day(day),
+                count: due.len() + deadlines.len(),
+                folded: false,
+            }));
+            if due.is_empty() && deadlines.is_empty() {
+                rows.push(Row::NothingDue);
+            }
+            rows.extend(due.into_iter().map(|at| Row::Task {
+                at: At::Store(at),
+                depth: 0,
+            }));
+            rows.extend(deadlines.into_iter().map(Row::Deadline));
         }
         rows
     }
@@ -941,6 +1015,18 @@ fn ancestors_within(cached: &[Task]) -> HashSet<String> {
     ancestors
 }
 
+/// The day `task`'s deadline falls on, when it has one that parses.
+fn deadline_day(task: &Task) -> Option<Date> {
+    task.deadline.as_ref()?.date.parse().ok()
+}
+
+impl Row {
+    /// Whether the row shows a task, and so can take the focus.
+    fn is_task(&self) -> bool {
+        matches!(self, Row::Task { .. } | Row::Deadline(_))
+    }
+}
+
 /// Whether `task` is open: neither completed nor deleted.
 pub(crate) fn is_open(task: &Task) -> bool {
     !task.checked && !task.is_deleted
@@ -951,7 +1037,21 @@ pub(crate) fn is_open(task: &Task) -> bool {
 #[derive(Debug, Clone)]
 pub enum ListRow<'a> {
     Header(Group),
-    Task { task: &'a Task, depth: usize },
+    Task {
+        task: &'a Task,
+        depth: usize,
+    },
+    /// A task on its deadline's day of Upcoming, apart from its due day.
+    Deadline(&'a Task),
+    /// The one row of an Upcoming day with nothing due.
+    NothingDue,
+}
+
+impl ListRow<'_> {
+    /// Whether the row shows a task, and so can take the focus.
+    pub fn is_task(&self) -> bool {
+        matches!(self, ListRow::Task { .. } | ListRow::Deadline(_))
+    }
 }
 
 /// A group of a task list as its header shows it: what it groups, how many
@@ -974,7 +1074,7 @@ pub enum GroupKind {
     Overdue,
     Today,
     /// One day of Upcoming.
-    Day(Option<Date>),
+    Day(Date),
     /// The tasks of one project, by its name.
     Project(String),
 }
@@ -1151,6 +1251,8 @@ mod tests {
             .map(|row| match row {
                 ListRow::Header(group) => format!("{group:?}"),
                 ListRow::Task { task, depth } => format!("{}@{depth}", task.id),
+                ListRow::Deadline(task) => format!("deadline {}", task.id),
+                ListRow::NothingDue => "nothing due".to_owned(),
             })
             .collect();
         let contexts: Vec<bool> = state
@@ -1204,6 +1306,8 @@ mod tests {
         LoadCompleted(Vec<Option<usize>>),
         Focus(usize),
         NextDay,
+        Week(u16),
+        Days(u8),
     }
 
     fn change() -> impl Strategy<Value = Change> {
@@ -1223,6 +1327,8 @@ mod tests {
                 .prop_map(Change::LoadCompleted),
             (0usize..30).prop_map(Change::Focus),
             Just(Change::NextDay),
+            (0u16..3).prop_map(Change::Week),
+            (1u8..=30).prop_map(Change::Days),
         ]
     }
 
@@ -1280,6 +1386,8 @@ mod tests {
             }
             Change::Focus(at) => state.selected_task = at,
             Change::NextDay => state.today = state.today.tomorrow().unwrap(),
+            Change::Week(week) => state.upcoming_week = week,
+            Change::Days(days) => state.upcoming_days = days,
         }
     }
 

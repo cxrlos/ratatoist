@@ -2,7 +2,8 @@ use super::confirm::Confirm;
 use super::palette::Palette;
 use super::picker::Picker;
 use super::prompt::Prompt;
-use super::task_form::TaskForm;
+use super::quick_add::QuickAdd;
+use super::search::Search;
 use crate::keys::Key;
 
 /// One overlay over the main screen. [`super::State::modals`] keeps them as
@@ -16,14 +17,18 @@ pub enum Modal {
     WhichKey { prefix: Vec<Key> },
     /// Find an action, a loaded task or a project by typing.
     Palette(Palette),
-    /// Choose one value from a list.
+    /// Choose one value from a list, or mark several in multi-select mode.
     Picker(Picker),
     /// A question to answer before unsent changes are discarded.
     Confirm(Confirm),
     /// The messages log, newest first, scrolled down by `scroll` rows.
     Messages { scroll: u16 },
-    /// The add-task form.
-    Form(TaskForm),
-    /// The one-line prompt for a comment or a field of a task.
+    /// The one-line prompt for a field of a task or a new reminder.
     Prompt(Prompt),
+    /// The search over the loaded tasks.
+    Search(Search),
+    /// The settings in force, scrolled down by `scroll` rows.
+    Settings { scroll: u16 },
+    /// The quick-add line.
+    QuickAdd(QuickAdd),
 }

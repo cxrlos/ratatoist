@@ -1,20 +1,20 @@
 ---
-source: tests/prompt.rs
+source: tests/reminders.rs
 expression: app.backend()
 ---
 " [1] Inbox │ [2] │ [3] │ [4] │ [5]                       polling, synced 0s ago "
 "┌Inbox─────────────────────────────────────────────────────────────────────────┐"
-"│› ○ Call the plumber about the leaking tap  @phone  ✉1            today ▮▮▯ P2│"
-"│  ○ Return the library books  @errand                            Nov 21 ▮▯▯ P3│"
+"│  ○ Call the plumber about the leaking tap  @phone  ✉1            today ▮▮▯ P2│"
+"│› ○ Return the library books  @errand                            Nov 21 ▮▯▯ P3│"
 "│  ○ Renew the bike insurance  @computer                          Nov 28 ··· P4│"
 "│  ○ 買い物リストを作る  @quick  ⚑ tomorrow                        today ··· P4│" Hidden by multi-width symbols: [(6, "e"), (8, " "), (10, "h"), (12, "e"), (14, " "), (16, "u"), (18, "t"), (20, "s"), (22, "f")]
 "│  ○ Réserver la crêperie pour l'anniversaire de Zoé  @phone      Nov 26 ▮▮▯ P2│"
 "│  ○ Write down every idea from Sunday's walk before they fade: the she… ··· P4│"
-"│  ○ 🎂 Order a cake for Saturday  @errand                  Nov 27 12:00 ▮▮▮ P1│" Hidden by multi-width symbols: [(6, "e")]
-"│  ○ Reply┌ Description of Call the plumber about the leaking tap ──┐day ▮▯▯ P3│"
-"│         │ > …drips all night.Ask whether Thursday morning works.  │          │"
-"│         │ One line, kept as typed; empty clears it                │          │"
-"│         └ Enter set  Esc close ───────────────────────────────────┘          │"
+"│  ○ 🎂 Order a ca┌ Reminders of Return the library books ──┐ov 27 12:00 ▮▮▮ P1│" Hidden by multi-width symbols: [(6, "e")]
+"│  ○ Reply to Teo │ > type to filter                        │  yesterday ▮▯▯ P3│"
+"│                 │ 1 Add a reminder                        │                  │"
+"│                 │ 2 at Library (on enter)                 │                  │"
+"│                 └ Down/Up select  Enter add  Esc close ───┘                  │"
 "│                                                                              │"
 "│                                                                              │"
 "│                                                                              │"
@@ -23,6 +23,6 @@ expression: app.backend()
 "│                                                                              │"
 "│                                                                              │"
 "└──────────────────────────────────────────────────────────────────────────────┘"
-"                                                                                "
-" Do   │ Enter set │ Esc close                                                   "
+" Move │ Down/Up move                                                            "
+" Do   │ Enter add    │ Esc close                                                "
 "                                                                                "

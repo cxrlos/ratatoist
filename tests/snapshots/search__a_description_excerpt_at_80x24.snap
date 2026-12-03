@@ -1,0 +1,28 @@
+---
+source: tests/search.rs
+expression: redrawn(&app).backend()
+---
+" [1] │ [2] Today │ [3] │ [4] │ [5]                       polling, synced 0s ago "
+"┌Today─────────────────────────────────────────────────────────────────────────┐"
+"│▲┌ Search ──────────────────────────────────────────────────────────────────┐ │"
+"│›│ / whether                                                           open │ │"
+"│ │──────────────────────────────────────────────────────────────────────────│ │"
+"│ │Inbox (2)                                                                 │…│"
+"│ │› ○ Call the plumber about the leaking tap  @phone  ✉1        today ▮▮▯ P2│ │"
+"│ │    Ask whether Thursday morning works.                                   │ │"
+"│ │  ○ Write down every idea from Sunday's walk before they fade: the… ··· P4│ │"
+"│ │Harbor app (1)                                                            │ │"
+"│ │  ○ Fix the crash when the ferry timetable is empty  @comput… today ▮▮▮ P1│ │"
+"│◆│Atlas redesign (1)                                                        │ │"
+"│ │  ○ Write the long-form retrospective for the redesign, cove… Jan 2 ··· P4│ │"
+"│ │                                                                          │ │"
+"│ │                                                                          │ │"
+"│ │                                                                          │ │"
+"│ │                                                                          │ │"
+"│ └ Esc close ───────────────────────────────────────────────────────────────┘ │"
+"│  ○ 🏃 Run 5 km along the river  @health @… today 7:30 ▮▮▯ P2 Fitness         │" Hidden by multi-width symbols: [(6, " ")]
+"│  ○ Stretch for ten minutes  @health @15m… today 21:00 ··· P4 Fitness         │"
+"└──────────────────────────────────────────────────────────────────────────────┘"
+" Move │ Down/Up move                                                            "
+" Do   │ Enter go to  │ Esc close │ C-t completed                                "
+"                                                                                "

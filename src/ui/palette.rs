@@ -6,7 +6,7 @@ use ratatui::Frame;
 use ratatui::layout::{Margin, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Clear, Paragraph};
+use ratatui::widgets::{Block, Paragraph};
 
 use super::style;
 use crate::app::{self, Palette, PaletteEntry, State};
@@ -18,7 +18,7 @@ const MAX_HEIGHT: u16 = 16;
 
 pub fn render(state: &State, palette: &Palette, frame: &mut Frame, area: Rect) {
     let theme = state.theme();
-    let list = finder(state, " Palette ", ":", &palette.query, frame, area);
+    let list = finder(state, " Palette ", ":", &palette.query, None, frame, area);
     let entries = app::palette_matches(state, &palette.query);
     if entries.is_empty() {
         let none = Line::styled(" Nothing matches.", style::muted(theme));
@@ -58,13 +58,15 @@ fn action_keys(state: &State, spec: &keys::ActionSpec) -> Vec<keys::KeySequence>
     }
 }
 
-/// Draws the popup with `title`, its query line after `prompt`, and a rule
-/// under it, near the top of `area`. Returns the area left for the list.
+/// Draws the popup with `title`, its query line after `prompt` with `scope`
+/// at its right, and a rule under it, near the top of `area`. Returns the
+/// area left for the list.
 pub(super) fn finder(
     state: &State,
     title: &'static str,
     prompt: &'static str,
     query: &str,
+    scope: Option<Span<'static>>,
     frame: &mut Frame,
     area: Rect,
 ) -> Rect {
@@ -81,22 +83,31 @@ pub(super) fn finder(
         .title(title)
         .title_bottom(super::close_hint(state));
     let inner = block.inner(popup);
-    frame.render_widget(Clear, popup);
+    crate::ui::clear_popup(frame, popup);
     frame.render_widget(block, popup);
 
     let room = usize::from(inner.width);
     let prompt = format!(" {prompt} ");
     let cursor = " ";
     // The end of a long query is what was just typed, so its start is cut.
-    let query_room = room.saturating_sub(text::width(&prompt) + text::width(cursor));
-    let query_line = text::fit_line(
-        Line::from(vec![
-            Span::styled(prompt, style::accent(theme)),
-            Span::raw(text::fit_start(query, query_room)),
-            Span::styled(cursor, Style::new().add_modifier(Modifier::REVERSED)),
-        ]),
-        room,
-    );
+    let scope_width = scope
+        .as_ref()
+        .map_or(0, |scope| text::width(&scope.content) + 2);
+    let query_room = room.saturating_sub(text::width(&prompt) + text::width(cursor) + scope_width);
+    let mut spans = vec![
+        Span::styled(prompt, style::accent(theme)),
+        Span::raw(text::fit_start(query, query_room)),
+        Span::styled(cursor, Style::new().add_modifier(Modifier::REVERSED)),
+    ];
+    if let Some(scope) = scope {
+        let used: usize = spans.iter().map(|span| text::width(&span.content)).sum();
+        let gap = room
+            .saturating_sub(used + text::width(&scope.content) + 1)
+            .max(1);
+        spans.push(Span::raw(" ".repeat(gap)));
+        spans.push(scope);
+    }
+    let query_line = text::fit_line(Line::from(spans), room);
     let rows: Vec<Rect> = inner.rows().collect();
     let [query_row, rule_row, ..] = rows[..] else {
         return Rect::default();

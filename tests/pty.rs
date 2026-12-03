@@ -334,6 +334,68 @@ fn sighup_leaves_the_terminal_cooked_on_the_main_screen() {
     pty.assert_restored();
 }
 
+#[test]
+fn the_editor_gets_a_cooked_terminal_and_ratatoist_takes_it_back() {
+    let outside = TempDir::new();
+    let tmp = outside.0.join("tmp");
+    fs::create_dir(&tmp).unwrap();
+    let editor = outside.0.join("editor.sh");
+    let seen = outside.0.join("seen");
+    fs::write(
+        &editor,
+        format!(
+            "#!/bin/sh\nstty -a > \"{seen}.mode\"\nprintf 'Line one\\n\\nLine two\\n' > \"$1\"\necho \"$1\" > \"{seen}\"\n",
+            seen = seen.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&editor, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let mut pty = Pty::spawn_in(
+        Path::new("/bin/bash"),
+        &[
+            "--norc",
+            "--noprofile",
+            "-i",
+            "-c",
+            "exec \"$RATATOIST\" --demo",
+        ],
+        &[
+            ("RATATOIST", env!("CARGO_BIN_EXE_ratatoist")),
+            ("EDITOR", editor.to_str().unwrap()),
+            ("TMPDIR", tmp.to_str().unwrap()),
+        ],
+        None,
+    );
+    pty.wait_for_takeover();
+    pty.wait_until("the tasks show", |pty| pty.output().contains("Overdue"));
+
+    pty.press(b"c");
+    pty.wait_until("the editor saves", |_| seen.exists());
+    pty.wait_until("ratatoist takes the terminal back", |pty| {
+        pty.output().matches(ENTER_ALTERNATE_SCREEN).count() == 2 && !pty.cooked()
+    });
+    let mode = fs::read_to_string(seen.with_extension("mode")).unwrap();
+    let file = PathBuf::from(fs::read_to_string(&seen).unwrap().trim());
+    // The comment may still be on its way to the demo account, which asks.
+    pty.press(b"q");
+    pty.wait_until("ratatoist exits or asks", |pty| {
+        pty.exited() || pty.output().contains("unsent")
+    });
+    if !pty.exited() {
+        pty.press(b"y");
+    }
+    pty.wait_until("ratatoist exits", Pty::exited);
+
+    assert!(
+        mode.split_whitespace().any(|flag| flag == "icanon"),
+        "the editor ran in raw mode: {mode}"
+    );
+    assert_eq!(file.parent(), Some(tmp.as_path()));
+    assert!(!file.exists(), "the editor's file was left behind");
+    pty.assert_restored();
+    pty.assert_only_a_log_in_the_state_dir();
+}
+
 /// Set to make [`panics_inside_the_guard_when_asked`] panic.
 const FORCE_PANIC: &str = "RATATOIST_PTY_FORCE_PANIC";
 const PANIC_MESSAGE: &str = "forced panic to check that the terminal is restored";

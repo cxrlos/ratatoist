@@ -13,7 +13,7 @@ use futures_util::{SinkExt, StreamExt};
 use jiff::civil::date;
 use ratatoist::auth::ApiToken;
 use ratatoist::todoist::fake::CommandMatch;
-use ratatoist::todoist::model::{CompletedTasksResponse, Paginated, UserInfo};
+use ratatoist::todoist::model::{CompletedTasksResponse, Paginated, Task, UserInfo};
 use ratatoist::todoist::sync::{SyncCommand, SyncCommandError, SyncRequest, SyncResponse};
 use ratatoist::todoist::{
     ClientConfig, ClientError, CompletedQuery, CompletedWindow, FakeClient, HttpClient,
@@ -144,6 +144,88 @@ async fn sync_posts_the_commands_as_json_and_reads_each_status() {
         response.temp_id_mapping["a1b2c3d4-0000-4000-8000-000000000001"],
         "6Jf8VQXxpwv56VT9"
     );
+}
+
+#[tokio::test]
+async fn quick_add_posts_the_text_and_asks_for_the_parse() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/tasks/quick"))
+        .and(header("authorization", format!("Bearer {TOKEN}").as_str()))
+        .and(body_json(json!({
+            "text": "Buy milk tomorrow p2 @errands #Home",
+            "meta": true,
+        })))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(fixture("HYPOTHETICAL_quick_add.json")),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let task = client_for(&server)
+        .quick_add("Buy milk tomorrow p2 @errands #Home")
+        .await
+        .unwrap();
+
+    assert_eq!(task.id, "6Jf8VQXxpwv56VTA");
+    assert_eq!(task.content, "Buy milk");
+    assert_eq!(task.labels, ["errands"]);
+    assert_eq!(task.due.unwrap().string.as_deref(), Some("tomorrow"));
+}
+
+#[tokio::test]
+async fn quick_add_maps_errors_like_the_other_routes() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/tasks/quick"))
+        .respond_with(ResponseTemplate::new(400).set_body_string("Invalid argument value"))
+        .mount(&server)
+        .await;
+
+    let error = client_for(&server).quick_add("x").await.unwrap_err();
+
+    assert_eq!(
+        error,
+        ClientError::Http {
+            status: 400,
+            message: "Invalid argument value".to_owned()
+        }
+    );
+}
+
+#[tokio::test]
+async fn quick_add_waits_out_a_429() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/tasks/quick"))
+        .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "1"))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/tasks/quick"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(fixture("HYPOTHETICAL_quick_add.json")),
+        )
+        .mount(&server)
+        .await;
+
+    let task = client_for(&server).quick_add("Buy milk").await.unwrap();
+    assert_eq!(task.content, "Buy milk");
+}
+
+#[tokio::test]
+async fn the_fake_records_each_quick_add_and_can_fail_it() {
+    let fake = FakeClient::new().with_quick_add(fixture("HYPOTHETICAL_quick_add.json"));
+
+    let task = fake.quick_add("Buy milk tomorrow").await.unwrap();
+    fake.fail_quick_add(ClientError::Network("offline".to_owned()));
+    let error = fake.quick_add("Call mum").await.unwrap_err();
+
+    assert_eq!(task.id, "6Jf8VQXxpwv56VTA");
+    assert_eq!(error, ClientError::Network("offline".to_owned()));
+    assert_eq!(fake.quick_adds(), ["Buy milk tomorrow", "Call mum"]);
 }
 
 #[tokio::test]
@@ -617,7 +699,9 @@ fn every_fixture_parses_into_the_model() {
             "HYPOTHETICAL_full_sync.json"
             | "HYPOTHETICAL_drifted_sync.json"
             | "HYPOTHETICAL_incremental_sync.json"
-            | "HYPOTHETICAL_command_results.json" => {
+            | "HYPOTHETICAL_command_results.json"
+            | "HYPOTHETICAL_plan_limits.json"
+            | "HYPOTHETICAL_reschedule_recurring.json" => {
                 serde_json::from_value::<SyncResponse>(value).map(drop)
             }
             "HYPOTHETICAL_comments_page_1.json" | "HYPOTHETICAL_comments_page_2.json" => {
@@ -628,6 +712,7 @@ fn every_fixture_parses_into_the_model() {
                 serde_json::from_value::<CompletedTasksResponse>(value).map(drop)
             }
             "HYPOTHETICAL_user.json" => serde_json::from_value::<UserInfo>(value).map(drop),
+            "HYPOTHETICAL_quick_add.json" => serde_json::from_value::<Task>(value).map(drop),
             "HYPOTHETICAL_rate_limited.json" | "HYPOTHETICAL_server_error.json" => {
                 serde_json::from_value::<SyncCommandError>(value).map(drop)
             }
@@ -635,7 +720,7 @@ fn every_fixture_parses_into_the_model() {
         };
         assert!(parsed.is_ok(), "{name}: {parsed:?}");
     }
-    assert_eq!(names.len(), 10, "{names:?}");
+    assert_eq!(names.len(), 13, "{names:?}");
     let limited = fixture("HYPOTHETICAL_rate_limited.json");
     assert_eq!(limited["error_extra"]["retry_after"].as_u64(), Some(30));
 

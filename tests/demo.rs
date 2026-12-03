@@ -410,6 +410,10 @@ async fn drive(
                         result,
                     }
                 }
+                Effect::QuickAdd { request, text } => {
+                    let result = client.quick_add(&text).await.map(Box::new);
+                    Event::QuickAdded { request, result }
+                }
                 Effect::FetchCompletedTasks(query) => {
                     let result = client.completed_tasks(query.clone()).await;
                     Event::CompletedTasks { query, result }
@@ -509,7 +513,12 @@ async fn an_added_task_stays_under_its_new_id_and_survives_a_full_sync() {
     let (mut app, _) = started(&client).await;
 
     drive(&mut app, &client, [key('1'), key('a')]).await;
-    drive(&mut app, &client, "Feed the parrot".chars().map(key)).await;
+    drive(
+        &mut app,
+        &client,
+        "Feed the parrot today p1".chars().map(key),
+    )
+    .await;
     drive(&mut app, &client, [press(KeyCode::Enter)]).await;
 
     let added = app
@@ -520,6 +529,11 @@ async fn an_added_task_stays_under_its_new_id_and_survives_a_full_sync() {
         .find(|t| t.content == "Feed the parrot")
         .unwrap();
     assert!(added.id.starts_with("demo-"), "{}", added.id);
+    assert_eq!(added.priority, 4);
+    assert_eq!(
+        added.due.as_ref().map(|due| due.date.as_str()),
+        Some("2026-11-23")
+    );
     assert!(shows(&app, "Feed the parrot"));
     drive(&mut app, &client, [key('R')]).await;
     assert!(shows(&app, "Feed the parrot"));
@@ -530,14 +544,24 @@ async fn a_comment_stays_after_the_comments_reload() {
     let client = demo::client(&now());
     let (mut app, _) = started(&client).await;
 
-    drive(
+    let opened = drive(
         &mut app,
         &client,
         [key('1'), press(KeyCode::Enter), key('c')],
     )
     .await;
-    drive(&mut app, &client, "Seen, thanks".chars().map(key)).await;
-    let effects = drive(&mut app, &client, [press(KeyCode::Enter)]).await;
+    let writing = opened
+        .into_iter()
+        .find_map(|effect| match effect {
+            Effect::OpenEditor { writing, .. } => Some(writing),
+            _ => None,
+        })
+        .unwrap();
+    let closed = Event::EditorClosed {
+        writing,
+        result: Ok("Seen, thanks\n".to_owned()),
+    };
+    let effects = drive(&mut app, &client, [closed]).await;
 
     assert!(
         effects
@@ -769,45 +793,123 @@ async fn a_due_edit_the_demo_cannot_read_leaves_the_date_alone() {
 }
 
 #[tokio::test]
-async fn an_added_task_keeps_its_due_date() {
+async fn a_labels_edit_replaces_the_task_s_labels() {
     let client = demo::client(&now());
 
     send(
         &client,
-        "item_add",
-        json!({ "content": "Feed the parrot", "project_id": "p-inbox", "due_string": "tomorrow" }),
+        "item_update",
+        json!({ "id": "t-bulb", "labels": ["errand", "deep-work"] }),
     )
     .await;
 
     let items = full_sync(&client).await;
-    let added = items
-        .iter()
-        .find(|t| t.content == "Feed the parrot")
-        .unwrap();
-    assert_eq!(due_date(added), Some(day(1).as_str()));
+    let task = items.iter().find(|t| t.id == "t-bulb").unwrap();
+    assert_eq!(task.labels, ["errand", "deep-work"]);
 }
 
 #[tokio::test]
-async fn an_added_task_goes_after_the_tasks_already_in_its_project() {
+async fn moving_a_task_to_a_project_takes_its_subtasks_and_makes_it_top_level() {
     let client = demo::client(&now());
 
     send(
         &client,
-        "item_add",
-        json!({ "content": "Feed the parrot", "project_id": "p-inbox" }),
+        "item_move",
+        json!({ "id": "t-samples", "project_id": "p-reading" }),
     )
     .await;
 
     let items = full_sync(&client).await;
-    let added = items
-        .iter()
-        .find(|t| t.content == "Feed the parrot")
-        .unwrap();
+    let find = |id: &str| items.iter().find(|t| t.id == id).unwrap();
+    let samples = find("t-samples");
+    assert_eq!(samples.project_id, "p-reading");
+    assert_eq!(samples.parent_id, None);
     let last = items
         .iter()
-        .filter(|t| t.project_id == "p-inbox" && t.id != added.id)
+        .filter(|t| t.project_id == "p-reading" && t.parent_id.is_none() && t.id != "t-samples")
         .map(|t| t.child_order)
         .max()
         .unwrap();
-    assert!(added.child_order > last);
+    assert!(samples.child_order > last);
+    let grout = find("t-grout");
+    assert_eq!(grout.project_id, "p-reading");
+    assert_eq!(grout.parent_id.as_deref(), Some("t-samples"));
+    assert_eq!(find("t-worktop").project_id, "p-kitchen");
+}
+
+#[tokio::test]
+async fn moving_a_task_to_a_section_takes_the_section_s_project() {
+    let client = demo::client(&now());
+
+    send(
+        &client,
+        "item_move",
+        json!({ "id": "t-tiles", "section_id": "s-running" }),
+    )
+    .await;
+
+    let items = full_sync(&client).await;
+    for id in ["t-tiles", "t-samples", "t-grout", "t-worktop"] {
+        let task = items.iter().find(|t| t.id == id).unwrap();
+        assert_eq!(task.project_id, "p-fitness", "{id}");
+        assert_eq!(task.section_id.as_deref(), Some("s-running"), "{id}");
+    }
+}
+
+#[tokio::test]
+async fn a_move_in_the_app_lasts_and_its_answer_settles_the_subtasks() {
+    let client = demo::client(&now());
+    let (mut app, _) = started(&client).await;
+    drive(&mut app, &client, [key('1'), key(':')]).await;
+    drive(&mut app, &client, "Pick the tiles".chars().map(key)).await;
+    drive(&mut app, &client, [press(KeyCode::Enter), key('m')]).await;
+    drive(&mut app, &client, "Reading".chars().map(key)).await;
+
+    let effects = drive(&mut app, &client, [press(KeyCode::Enter)]).await;
+
+    assert!(app.state().failures.is_empty());
+    let sent: Vec<&SyncCommand> = effects
+        .iter()
+        .filter_map(|e| match e {
+            Effect::SendCommands(commands) => Some(commands),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert_eq!(sent.len(), 1);
+    assert!(!app.state().is_pending(&sent[0].uuid));
+    drive(&mut app, &client, [key('R')]).await;
+    for id in ["t-tiles", "t-samples", "t-grout", "t-worktop"] {
+        let task = app.state().store.tasks.by_id(id).unwrap();
+        assert_eq!(task.project_id, "p-reading", "{id}");
+    }
+}
+
+#[tokio::test]
+async fn reminders_added_and_removed_last_for_the_session() {
+    let client = demo::client(&now());
+
+    send(
+        &client,
+        "reminder_add",
+        json!({ "item_id": "t-cake", "type": "relative", "minute_offset": 30 }),
+    )
+    .await;
+    send(&client, "reminder_delete", json!({ "id": "r-plumber" })).await;
+
+    let request = SyncRequest {
+        sync_token: "*".to_owned(),
+        resource_types: vec![],
+        commands: vec![],
+    };
+    let response = client.sync(request).await.unwrap();
+    let reminders = response.reminders.unwrap();
+    assert!(!reminders.iter().any(|r| r.id == "r-plumber"));
+    let added: Vec<_> = reminders
+        .iter()
+        .filter(|r| r.item_id == "t-cake" && r.minute_offset == Some(30))
+        .collect();
+    assert_eq!(added.len(), 1);
+    assert_eq!(added[0].kind, ReminderKind::Relative);
+    assert!(response.user_plan_limits.unwrap().current.reminders);
 }

@@ -306,6 +306,16 @@ impl TodoistClient for HttpClient {
         self.fetch_completed_tasks(&query).await
     }
 
+    async fn quick_add(&self, text: &str) -> Result<Task, ClientError> {
+        let url = format!("{}/tasks/quick", self.base_url);
+        // `meta` asks for Todoist's parse alongside the task; the task's
+        // own fields say all the app reads of it.
+        let body = serde_json::json!({ "text": text, "meta": true });
+        let task: Task = self.send(|| self.client.post(&url).json(&body)).await?;
+        info!("quick add answered");
+        Ok(task)
+    }
+
     fn live_events(&self, url: &str) -> impl Stream<Item = LiveMessage> + Send + 'static {
         live::events(url.to_owned())
     }

@@ -7,7 +7,9 @@ use insta::assert_snapshot;
 use jiff::civil::date;
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Zoned};
-use ratatoist::app::{App, Effect, ErrorKind, Event, Modal, Pane, PickerKind, State, update};
+use ratatoist::app::{
+    App, Effect, ErrorKind, Event, Modal, Pane, PickerKind, State, Writing, update,
+};
 use ratatoist::runtime::{UiSettings, initial_state_from};
 use ratatoist::todoist::model::Task;
 use ratatoist::todoist::sync::{SyncCommand, SyncResponse};
@@ -576,104 +578,6 @@ fn a_rejected_write_rolls_back_with_the_validation_kind() {
 }
 
 #[test]
-fn a_new_task_s_temp_id_is_a_version_4_uuid() {
-    let mut app = app();
-    send(&mut app, [key('1'), key('a')]);
-    send(&mut app, "Pay rent".chars().map(key));
-    let command = single_command(&send(&mut app, [press(KeyCode::Enter)]));
-
-    let temp_id = command.temp_id.unwrap();
-    assert_eq!(temp_id.len(), 36);
-    assert_eq!(&temp_id[14..15], "4");
-    assert!(matches!(&temp_id[19..20], "8" | "9" | "a" | "b"));
-    assert_ne!(temp_id, command.uuid);
-}
-
-#[test]
-fn a_sync_that_brought_the_new_task_first_leaves_one_copy() {
-    let mut app = app();
-    send(&mut app, [key('1'), key('a')]);
-    send(&mut app, "Pay rent".chars().map(key));
-    let command = single_command(&send(&mut app, [press(KeyCode::Enter)]));
-    let temp_id = command.temp_id.clone().unwrap();
-    app.handle(Event::Synced(Ok(delta(
-        r#"{"full_sync":false,"sync_token":"fixture-token-2",
-            "items":[{"id":"t-rent","content":"Pay rent","checked":false,"priority":1,
-              "project_id":"p-inbox","child_order":9}]}"#,
-    ))))
-    .unwrap();
-
-    let confirmation = format!(
-        r#"{{"full_sync":false,"sync_token":"fixture-token-3",
-            "sync_status":{{"{}":"ok"}},"temp_id_mapping":{{"{temp_id}":"t-rent"}}}}"#,
-        command.uuid
-    );
-    app.handle(Event::CommandsSent {
-        uuids: vec![command.uuid],
-        result: Ok(delta(&confirmation)),
-    })
-    .unwrap();
-
-    let copies = app
-        .state()
-        .store
-        .tasks
-        .iter()
-        .filter(|t| t.content == "Pay rent")
-        .count();
-    assert_eq!(copies, 1);
-}
-
-#[test]
-fn a_confirmed_command_maps_the_temp_id_of_a_new_task() {
-    let mut app = app();
-    send(&mut app, [key('1'), key('a')]);
-    send(&mut app, "Pay rent".chars().map(key));
-    let command = single_command(&send(&mut app, [press(KeyCode::Enter)]));
-    assert_eq!(command.r#type, "item_add");
-    assert_eq!(command.args["content"], "Pay rent");
-    assert_eq!(command.args["project_id"], "p-inbox");
-    let temp_id = command.temp_id.clone().unwrap();
-    assert!(shows(&app, "Pay rent"));
-
-    let confirmation = format!(
-        r#"{{"full_sync":false,"sync_token":"fixture-token-2",
-            "sync_status":{{"{}":"ok"}},"temp_id_mapping":{{"{temp_id}":"t-rent"}}}}"#,
-        command.uuid
-    );
-    app.handle(Event::CommandsSent {
-        uuids: vec![command.uuid.clone()],
-        result: Ok(delta(&confirmation)),
-    })
-    .unwrap();
-
-    assert_eq!(task(&app, "t-rent").content, "Pay rent");
-    assert!(!app.state().is_pending(&command.uuid));
-}
-
-#[test]
-fn a_failed_add_removes_the_optimistic_task() {
-    let mut app = app();
-    send(&mut app, [key('1'), key('a')]);
-    send(&mut app, "Pay rent".chars().map(key));
-    let command = single_command(&send(&mut app, [press(KeyCode::Enter)]));
-
-    app.handle(Event::CommandsSent {
-        uuids: vec![command.uuid],
-        result: Err(ClientError::Network("offline".to_owned())),
-    })
-    .unwrap();
-
-    assert!(
-        app.state()
-            .store
-            .tasks
-            .iter()
-            .all(|t| t.content != "Pay rent")
-    );
-}
-
-#[test]
 fn setting_a_priority_sends_one_item_update() {
     let mut app = app();
     send(&mut app, [key('1'), key('p')]);
@@ -698,10 +602,9 @@ fn a_comment_shows_at_once_and_goes_out_as_note_add() {
         task_id: "t-call".to_owned(),
         fetch_seq: 1,
     }));
-    send(&mut app, [key('c')]);
-    send(&mut app, "On my way".chars().map(key));
+    let writing = editor_writing(&send(&mut app, [key('c')]));
 
-    let command = single_command(&send(&mut app, [press(KeyCode::Enter)]));
+    let command = single_command(&send(&mut app, [closed(writing, "On my way\n")]));
 
     assert_eq!(command.r#type, "note_add");
     assert_eq!(command.args["item_id"], "t-call");
@@ -952,13 +855,13 @@ fn choosing_a_theme_saves_only_the_theme() {
 }
 
 #[test]
-fn there_is_no_settings_pane_and_nothing_saves_settings() {
+fn the_settings_overlay_only_shows_and_saves_nothing() {
     let mut app = app();
 
     let effects = send(&mut app, [key(','), key('j'), press(KeyCode::Enter)]);
 
-    assert!(!shows(&app, "Settings"));
-    assert!(effects.iter().all(|effect| !matches!(effect, Effect::Quit)));
+    assert!(shows(&app, "Settings"));
+    assert!(effects.is_empty());
     assert_eq!(app.state().theme_idx, 0);
 }
 
@@ -1306,75 +1209,48 @@ fn a_later_failed_sync_before_any_success_is_only_logged() {
     assert!(!shows(&app, "Could not load your tasks"));
 }
 
-/// Adds "Pay rent" to the Inbox and focuses it; the add's command.
-fn add_pay_rent(app: &mut App<TestBackend>) -> SyncCommand {
+/// Quick-adds "Pay rent" to the Inbox; the request's id.
+fn add_pay_rent(app: &mut App<TestBackend>) -> String {
     send(app, [key('1'), key('a')]);
     send(app, "Pay rent".chars().map(key));
-    let add = single_command(&send(app, [press(KeyCode::Enter)]));
-    send(app, [key('g'), key('g')]);
-    for _ in 0..20 {
-        if app.state().selected_task().map(|t| t.content.as_str()) == Some("Pay rent") {
-            return add;
-        }
-        send(app, [key('j')]);
-    }
-    panic!("the new task is not in the list");
+    let effects = send(app, [press(KeyCode::Enter)]);
+    effects
+        .into_iter()
+        .find_map(|effect| match effect {
+            Effect::QuickAdd { request, .. } => Some(request),
+            _ => None,
+        })
+        .unwrap()
 }
 
-/// Todoist's answer to `add`, mapping its temp id to `t-rent`.
-fn add_answered(add: &SyncCommand) -> Event {
-    let temp_id = add.temp_id.clone().unwrap();
-    let answer = format!(
-        r#"{{"full_sync":false,"sync_token":"fixture-token-2",
-            "sync_status":{{"{}":"ok"}},"temp_id_mapping":{{"{temp_id}":"t-rent"}}}}"#,
-        add.uuid
-    );
-    Event::CommandsSent {
-        uuids: vec![add.uuid.clone()],
-        result: Ok(delta(&answer)),
+/// Todoist's answer to quick add `request`: the task `t-rent`.
+fn add_answered(request: &str) -> Event {
+    let task =
+        serde_json::from_str(r#"{"id":"t-rent","content":"Pay rent","project_id":"p-inbox"}"#)
+            .unwrap();
+    Event::QuickAdded {
+        request: request.to_owned(),
+        result: Ok(Box::new(task)),
     }
 }
 
-#[test]
-fn a_prompt_opened_while_a_new_task_s_add_is_in_flight_writes_to_its_real_id() {
-    let mut app = app();
-    let add = add_pay_rent(&mut app);
-    send(&mut app, [key('E')]);
-    send(&mut app, "On the 1st".chars().map(key));
-
-    send(&mut app, [add_answered(&add)]);
-    let edit = single_command(&send(&mut app, [press(KeyCode::Enter)]));
-
-    assert_eq!(edit.r#type, "item_update");
-    assert_eq!(edit.args["id"], "t-rent");
-    assert_eq!(edit.args["description"], "On the 1st");
-    assert_eq!(task(&app, "t-rent").description, "On the 1st");
+/// What the editor an effect in `effects` opens is writing.
+fn editor_writing(effects: &[Effect]) -> Writing {
+    effects
+        .iter()
+        .find_map(|effect| match effect {
+            Effect::OpenEditor { writing, .. } => Some(writing.clone()),
+            _ => None,
+        })
+        .unwrap()
 }
 
-#[test]
-fn a_write_to_a_new_task_rejected_after_its_add_answers_rolls_back() {
-    let mut app = app();
-    let add = add_pay_rent(&mut app);
-    let close = single_command(&send(&mut app, [key('x')]));
-
-    send(&mut app, [add_answered(&add)]);
-    let rejection = format!(
-        r#"{{"full_sync":false,"sync_token":"fixture-token-3",
-            "sync_status":{{"{}":{{"error_code":22,"error":"Item not found"}}}}}}"#,
-        close.uuid
-    );
-    send(
-        &mut app,
-        [Event::CommandsSent {
-            uuids: vec![close.uuid],
-            result: Ok(delta(&rejection)),
-        }],
-    );
-
-    let rent = task(&app, "t-rent");
-    assert!(!rent.checked);
-    assert_eq!(rent.id, "t-rent");
-    assert!(app.state().rollback_reason("t-rent").is_some());
+/// The editor for `writing` closing after saving `saved`.
+fn closed(writing: Writing, saved: &str) -> Event {
+    Event::EditorClosed {
+        writing,
+        result: Ok(saved.to_owned()),
+    }
 }
 
 /// The fixture's full sync with "Buy oat milk" renamed elsewhere.
@@ -1451,10 +1327,23 @@ fn a_full_sync_answer_keeps_a_task_being_added() {
     let mut app = from_cache("u1");
     let add = add_pay_rent(&mut app);
 
-    send(
-        &mut app,
-        [full_sync_with_milk_renamed(), add_answered(&add)],
+    send(&mut app, [full_sync_with_milk_renamed()]);
+    assert!(
+        app.state()
+            .store
+            .tasks
+            .iter()
+            .any(|t| t.content == "Pay rent")
     );
+    send(&mut app, [add_answered(&add)]);
 
     assert_eq!(task(&app, "t-rent").content, "Pay rent");
+    let copies = app
+        .state()
+        .store
+        .tasks
+        .iter()
+        .filter(|t| t.content == "Pay rent")
+        .count();
+    assert_eq!(copies, 1);
 }

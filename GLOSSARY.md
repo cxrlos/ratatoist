@@ -18,6 +18,10 @@ _Avoid_: teammate, member (Todoist's word for someone in a workspace)
 One thing to do, with content, an optional description and the fields below.
 _Avoid_: item (the Sync API's name for it), todo, issue
 
+**Quick add**:
+One line in Todoist's own syntax (`Buy milk tomorrow p2 @errands #Home`) that Todoist reads into a task; ratatoist previews its tokens and leaves the dates to Todoist.
+_Avoid_: add-task form, smart add, natural language input
+
 **Subtask**:
 A task with a parent task (`parent_id`); it can have subtasks of its own.
 _Avoid_: child task, sub-item
@@ -39,7 +43,7 @@ How long a task takes, in minutes or days.
 _Avoid_: estimate, length
 
 **Reminder**:
-A notification for a task: relative (minutes before its due time), absolute (at a date and time) or location (on entering or leaving a place). ratatoist shows the first two and reads the third without showing it.
+A notification for a task: relative (minutes before its due time), absolute (at a date and time) or location (on entering or leaving a place). ratatoist adds and removes the first two and shows the third read-only in the reminders list, never in the detail.
 _Avoid_: alert, alarm
 
 **Recurring task**:
@@ -79,6 +83,10 @@ _Avoid_: view, smart list, search
 **List filter**:
 What `f` narrows the task list on screen to: open, completed or all tasks, a due bucket (overdue, today, this week) or a priority. It exists only in ratatoist; a saved Filter is Todoist's.
 _Avoid_: filter on its own where a saved Filter could be meant, view, done (say completed)
+
+**Search**:
+What `/` opens: a query that finds the loaded tasks by content or description, with no request to Todoist. It exists only in ratatoist.
+_Avoid_: filter, find, query (a saved Filter's)
 
 **Workspace**:
 A Todoist team space whose projects belong to the team rather than to one user. Projects outside any workspace are the user's personal projects.
@@ -135,6 +143,10 @@ _Avoid_: optimistic update, pending edit
 **Rollback**:
 Restoring what an optimistic write replaced, after Todoist rejects the command or it never arrives.
 _Avoid_: revert, undo (the user's own action)
+
+**Undo**:
+Reversing, with `u`, the newest of the user's own writes this session that Todoist accepted, by sending the command that puts back what it changed.
+_Avoid_: rollback (ratatoist's own, after a rejection), revert
 
 ## Failures
 

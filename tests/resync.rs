@@ -98,6 +98,10 @@ impl TodoistClient for Recording {
         self.inner.completed_tasks(query).await
     }
 
+    async fn quick_add(&self, text: &str) -> Result<Task, ClientError> {
+        self.inner.quick_add(text).await
+    }
+
     fn live_events(&self, url: &str) -> impl Stream<Item = LiveMessage> + Send + 'static {
         self.inner.live_events(url)
     }

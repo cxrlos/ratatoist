@@ -1,6 +1,6 @@
 //! Properties of the keymap under any preset and overrides: in any stack of
-//! contexts, a key the hints show for an action runs that action (so no key
-//! shows for two), a key bound to `noop` never shows at all, and prepending
+//! contexts, a key the hints show for an action runs that action over the
+//! overlays it applies to (so no key shows for two there), a key bound to `noop` never shows at all, and prepending
 //! or appending keys to an action keeps its default keys working.
 //!
 //! The assertions carry no message: proptest prints the failing input on
@@ -10,8 +10,25 @@ use crossterm::event::KeyCode;
 use proptest::prelude::*;
 use proptest::test_runner::FileFailurePersistence;
 use ratatoist::keys::{
-    ACTIONS, Change, Context, Key, KeySequence, Keymap, Override, Preset, Resolution, Target,
+    ACTIONS, Change, Context, Key, KeySequence, Keymap, OverlayKind, Override, Preset, Resolution,
+    Target, spec,
 };
+
+/// An overlay `action` applies to, the one its keys resolve over.
+fn overlay_of(action: ratatoist::app::Action) -> Option<OverlayKind> {
+    spec(action).and_then(|spec| spec.overlays.first().copied())
+}
+
+/// Whether some kind of overlay takes both `a` and `b`, or either applies
+/// outside the overlays.
+fn share_an_overlay(a: Target, b: Target) -> bool {
+    let kinds = |target| match target {
+        Target::Action(action) => spec(action).map_or(&[][..], |spec| spec.overlays),
+        Target::Noop => &[],
+    };
+    let (a, b) = (kinds(a), kinds(b));
+    a.is_empty() || b.is_empty() || a.iter().any(|kind| b.contains(kind))
+}
 
 /// A few keys, most of them bound by default somewhere, so overrides
 /// collide with the defaults and with each other.
@@ -126,21 +143,25 @@ proptest! {
 
         for (keys, target) in &shown {
             let Target::Action(action) = *target else { unreachable!() };
+            let overlay = overlay_of(action);
             // Pressed one at a time, each key before the last only waits
             // for the rest of the chord.
             for len in 1..keys.keys().len() {
                 prop_assert_eq!(
-                    keymap.resolve(&contexts, &keys.keys()[..len]),
+                    keymap.resolve(&contexts, overlay, &keys.keys()[..len]),
                     Resolution::Prefix
                 );
             }
             prop_assert_eq!(
-                keymap.resolve(&contexts, keys.keys()),
+                keymap.resolve(&contexts, overlay, keys.keys()),
                 Resolution::Action(action)
             );
         }
-        for (n, (keys, _)) in shown.iter().enumerate() {
-            prop_assert!(shown[n + 1..].iter().all(|(other, _)| other != keys));
+        for (n, (keys, target)) in shown.iter().enumerate() {
+            prop_assert!(shown[n + 1..]
+                .iter()
+                .all(|(other, other_target)| other != keys
+                    || !share_an_overlay(*target, *other_target)));
         }
     }
 
@@ -163,7 +184,7 @@ proptest! {
             }
         }
         for noop in noops {
-            prop_assert_ne!(keymap.resolve(&[context], noop.keys()), Resolution::Prefix);
+            prop_assert_ne!(keymap.resolve(&[context], None, noop.keys()), Resolution::Prefix);
         }
     }
 
@@ -190,9 +211,9 @@ proptest! {
                 }],
             );
             for default in preset.default_keys(spec) {
-                if defaults.resolve(&[context], default) == Resolution::Action(action) {
+                if defaults.resolve(&[context], None, default) == Resolution::Action(action) {
                     prop_assert_eq!(
-                        changed.resolve(&[context], default),
+                        changed.resolve(&[context], None, default),
                         Resolution::Action(action)
                     );
                 }
@@ -200,9 +221,9 @@ proptest! {
             for added in &keys {
                 // An added key runs the action unless a default of another
                 // action, which wins over appended keys, claims it.
-                let resolved = changed.resolve(&[context], added.keys());
+                let resolved = changed.resolve(&[context], None, added.keys());
                 let claimed = matches!(
-                    defaults.resolve(&[context], added.keys()),
+                    defaults.resolve(&[context], None, added.keys()),
                     Resolution::Action(other) if other != action
                 );
                 if prepend || !claimed {

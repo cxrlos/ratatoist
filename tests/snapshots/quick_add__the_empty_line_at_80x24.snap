@@ -1,5 +1,5 @@
 ---
-source: tests/add_task.rs
+source: tests/quick_add.rs
 expression: drawn(&app)
 ---
 " [1] Inbox │ [2] │ [3] │ [4] │ [5]                       polling, synced 0s ago "
@@ -9,13 +9,13 @@ expression: drawn(&app)
 "│  ○ Renew the bike insurance  @computer                          Nov 28 ··· P4│"
 "│  ○ 買い物リストを作る  @quick  ⚑ tomorrow                        today ··· P4│" Hidden by multi-width symbols: [(6, " "), (8, " "), (10, " "), (12, " "), (14, " "), (16, " "), (18, " "), (20, " "), (22, " ")]
 "│  ○ Réserver la crêperie pour l'anniversaire de Zoé  @phone      Nov 26 ▮▮▯ P2│"
-"│  ○ Wri┌ Add task to Garden ──────────────────────────────────────────┐ ··· P4│"
-"│  ○ 🎂 │ Content   > Prune the roses                                  │ ▮▮▮ P1│" Hidden by multi-width symbols: [(6, " ")]
-"│  ○ Rep│ Priority  ▮▮▯ P2                                             │ ▮▯▯ P3│"
-"│       │ Due       > next sat                                         │       │"
-"│       │           today, tomorrow, fri, Dec 3, every week or no date │       │"
-"│       │ Project   # Garden                                           │       │"
-"│       └ Tab/S-Tab field  Enter add  Esc close ───────────────────────┘       │"
+"│  ○ Write down every idea from Sunday's walk before they fade: the she… ··· P4│"
+"│  ○ 🎂 Order a cake for Saturday  @errand                  Nov 27 12:00 ▮▮▮ P1│" Hidden by multi-width symbols: [(6, " ")]
+"│ ┌ Quick add ───────────────────────────────────────────────────────────────┐3│"
+"│ │ > type a task                                                            │ │"
+"│ │ #project /section @label p1 {deadline} !reminder // description          │ │"
+"│ └ Enter add  Esc close ────────────────────────────────────────────────────┘ │"
+"│                                                                              │"
 "│                                                                              │"
 "│                                                                              │"
 "│                                                                              │"
@@ -23,6 +23,6 @@ expression: drawn(&app)
 "│                                                                              │"
 "│                                                                              │"
 "└──────────────────────────────────────────────────────────────────────────────┘"
-" Move │ Tab/S-Tab field                                                         "
-" Do   │ Enter add       │ Esc close                                             "
+" Move │ Down/Up move                                                            "
+" Do   │ Enter add    │ Esc close │ Tab insert                                   "
 "                                                                                "

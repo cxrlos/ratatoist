@@ -8,7 +8,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::{Deserialize, Serialize};
 
 use super::state::UserRecord;
-use crate::todoist::model::{Comment, Folder, Label, Project, Reminder, Section, Task, Workspace};
+use crate::todoist::model::{
+    Comment, Folder, Label, PlanLimits, Project, Reminder, Section, Task, UserPlanLimits, Workspace,
+};
 use crate::todoist::sync::SyncResponse;
 
 /// A stamp no write has used yet. Stamps are unique across every table, so
@@ -242,6 +244,8 @@ pub struct Store {
     /// The user and the collaborators, by id.
     pub user_names: HashMap<String, UserRecord>,
     pub current_user_id: Option<String>,
+    /// What the user's plan allows, once a full sync has said.
+    pub plan_limits: Option<PlanLimits>,
 }
 
 /// What a merge changed that state outside the store follows.
@@ -335,6 +339,7 @@ impl Store {
                 .replace_all(reminders.into_iter().filter(|r| !r.is_deleted));
         }
         self.merge_people(resp.collaborators, resp.user);
+        self.merge_plan_limits(resp.user_plan_limits);
     }
 
     fn apply_delta(
@@ -392,11 +397,19 @@ impl Store {
             merged.comments.push(task_id);
         }
         self.merge_people(resp.collaborators, resp.user);
+        self.merge_plan_limits(resp.user_plan_limits);
     }
 
     /// The reminders on the task `task_id`, in the order they arrived.
     pub fn reminders_of<'a>(&'a self, task_id: &'a str) -> impl Iterator<Item = &'a Reminder> {
         self.reminders.iter().filter(move |r| r.item_id == task_id)
+    }
+
+    /// Keeps what the plan allows now, when the sync carried it.
+    fn merge_plan_limits(&mut self, limits: Option<UserPlanLimits>) {
+        if let Some(limits) = limits {
+            self.plan_limits = Some(limits.current);
+        }
     }
 
     /// Learns the names of collaborators and the user; a name already known

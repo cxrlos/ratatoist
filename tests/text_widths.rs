@@ -94,3 +94,34 @@ fn an_emoji_task_row_ends_in_an_ellipsis_at_the_pane_edge() {
     assert_cut_at_the_pane_edge(&app, "🎂");
     assert_snapshot!(app.backend());
 }
+
+/// Source files under `dir`, recursively.
+fn sources(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            files.extend(sources(&path));
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            files.push(path);
+        }
+    }
+    files
+}
+
+/// A popup cleared with ratatui's `Clear` alone loses its left border to a
+/// wide character straddling it; `ui::clear_popup` blanks that character.
+#[test]
+fn every_popup_clears_through_clear_popup() {
+    let ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui");
+    let offenders: Vec<_> = sources(&ui)
+        .into_iter()
+        .filter(|path| {
+            std::fs::read_to_string(path)
+                .unwrap()
+                .contains("render_widget(Clear")
+        })
+        .collect();
+
+    assert!(offenders.is_empty(), "{offenders:?}");
+}

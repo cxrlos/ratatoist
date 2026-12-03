@@ -151,21 +151,21 @@ fn render_list(state: &State, frame: &mut Frame, area: Rect, focus: Focus) {
     let focused_line = focused_line(&rows, state.selected_task);
     let offset = visible_offset(focused_line, inner);
     let cells = row_cells(state, &rows);
-    let mut index = rows
-        .iter()
-        .take(offset)
-        .filter(|row| matches!(row, ListRow::Task { .. }))
-        .count();
+    let mut index = rows.iter().take(offset).filter(|row| row.is_task()).count();
     for (line_area, row) in inner.rows().zip(rows.iter().skip(offset)) {
+        let is_focused = row.is_task() && index == state.selected_task;
         match row {
             ListRow::Header(group) => text::draw(frame, group_line(state, group), line_area),
-            ListRow::Task { task, depth } => {
-                let is_focused = index == state.selected_task;
-                render_row(
-                    state, frame, line_area, &cells, task, *depth, is_focused, focus,
-                );
-                index += 1;
-            }
+            ListRow::Task { task, depth } => render_row(
+                state, frame, line_area, &cells, task, *depth, is_focused, focus,
+            ),
+            ListRow::Deadline(task) => upcoming::render_deadline_row(
+                state, frame, line_area, &cells, task, is_focused, focus,
+            ),
+            ListRow::NothingDue => upcoming::render_nothing_due(state, frame, line_area, &cells),
+        }
+        if row.is_task() {
+            index += 1;
         }
     }
 }
@@ -174,7 +174,7 @@ fn render_list(state: &State, frame: &mut Frame, area: Rect, focus: Focus) {
 fn focused_line(rows: &[ListRow], selected: usize) -> usize {
     rows.iter()
         .enumerate()
-        .filter(|(_, row)| matches!(row, ListRow::Task { .. }))
+        .filter(|(_, row)| row.is_task())
         .nth(selected)
         .map_or(0, |(line, _)| line)
 }
@@ -188,11 +188,13 @@ pub fn visible_offset(focused_line: usize, inner: Rect) -> usize {
 /// Upcoming, the project.
 pub struct Cells {
     layout: Layout,
-    show_project: bool,
+    pub(super) show_project: bool,
+    /// Whether a task with subtasks shows its fold rather than its check.
+    nests: bool,
 }
 
 impl Cells {
-    fn split(&self, area: Rect) -> Rc<[Rect]> {
+    pub fn split(&self, area: Rect) -> Rc<[Rect]> {
         self.layout.split(area)
     }
 }
@@ -200,24 +202,16 @@ impl Cells {
 /// The columns of the rows of `rows`: the priority as wide as its widest
 /// glyph and name, the project as wide as the widest project name shown.
 pub fn row_cells(state: &State, rows: &[ListRow]) -> Cells {
-    let icons = state.icons();
-    let priority = Priority::ALL
-        .iter()
-        .map(|p| text::width(icons.priority(*p)) + 1 + text::width(p.label()))
-        .max()
-        .unwrap_or(0);
     let show_project = matches!(state.screen, Screen::Today | Screen::Upcoming);
-    let mut constraints = vec![
-        Constraint::Length(1),
-        Constraint::Fill(1),
-        Constraint::Length(u16::try_from(priority).unwrap_or(u16::MAX)),
-    ];
+    let mut constraints = flat_constraints(state);
     if show_project {
         let project = rows
             .iter()
             .filter_map(|row| match row {
-                ListRow::Task { task, .. } => Some(text::width(project_name(state, task))),
-                ListRow::Header(_) => None,
+                ListRow::Task { task, .. } | ListRow::Deadline(task) => {
+                    Some(text::width(project_name(state, task)))
+                }
+                ListRow::Header(_) | ListRow::NothingDue => None,
             })
             .max()
             .unwrap_or(0)
@@ -227,7 +221,34 @@ pub fn row_cells(state: &State, rows: &[ListRow]) -> Cells {
     Cells {
         layout: Layout::horizontal(constraints).spacing(1),
         show_project,
+        nests: matches!(state.screen, Screen::Inbox | Screen::Projects),
     }
+}
+
+/// The columns of task rows shown apart from any list, as the search's:
+/// marker, content and priority, with every task's check.
+pub fn flat_cells(state: &State) -> Cells {
+    Cells {
+        layout: Layout::horizontal(flat_constraints(state)).spacing(1),
+        show_project: false,
+        nests: false,
+    }
+}
+
+/// The marker, the content and the priority as wide as its widest glyph
+/// and name.
+fn flat_constraints(state: &State) -> Vec<Constraint> {
+    let icons = state.icons();
+    let priority = Priority::ALL
+        .iter()
+        .map(|p| text::width(icons.priority(*p)) + 1 + text::width(p.label()))
+        .max()
+        .unwrap_or(0);
+    vec![
+        Constraint::Length(1),
+        Constraint::Fill(1),
+        Constraint::Length(u16::try_from(priority).unwrap_or(u16::MAX)),
+    ]
 }
 
 /// One task row: the marker, then the subtask indent, the check (or the
@@ -288,10 +309,11 @@ pub fn render_row(
     };
     text::draw(
         frame,
-        content_line(
+        nested_content_line(
             state,
             task,
             depth,
+            cells.nests,
             state.icons(),
             usize::from(content.width),
         ),
@@ -321,13 +343,20 @@ pub fn render_row(
     }
 
     if is_focused {
-        let highlight = if focus == Focus::Unfocused {
-            theme.unfocused_selection()
-        } else {
-            theme.selected_item()
-        };
-        frame.buffer_mut().set_style(line_area, highlight);
+        highlight(state, frame, line_area, focus);
     }
+}
+
+/// The focus marker of a row: the focused row is reversed in the focused
+/// pane and bold in the other.
+pub fn highlight(state: &State, frame: &mut Frame, line_area: Rect, focus: Focus) {
+    let theme = state.theme();
+    let style = if focus == Focus::Unfocused {
+        theme.unfocused_selection()
+    } else {
+        theme.selected_item()
+    };
+    frame.buffer_mut().set_style(line_area, style);
 }
 
 /// What separates the content and each mark after it.
@@ -344,9 +373,22 @@ pub fn content_line(
     icons: &Icons,
     room: usize,
 ) -> Line<'static> {
+    let nests = matches!(state.screen, Screen::Inbox | Screen::Projects);
+    nested_content_line(state, task, depth, nests, icons, room)
+}
+
+/// [`content_line`] with a task that has subtasks showing its fold only
+/// when `nests`, and its check otherwise.
+fn nested_content_line(
+    state: &State,
+    task: &Task,
+    depth: usize,
+    nests: bool,
+    icons: &Icons,
+    room: usize,
+) -> Line<'static> {
     let theme = state.theme();
     let muted = style::muted(theme);
-    let nests = matches!(state.screen, Screen::Inbox | Screen::Projects);
     let lead = if nests && !task.checked && state.has_children(&task.id) {
         icons.fold(!state.is_collapsed(&task.id))
     } else {
@@ -440,7 +482,7 @@ fn due_span(state: &State, task: &Task) -> Option<Span<'static>> {
     Some(Span::styled(due.text, due.style))
 }
 
-fn project_name<'a>(state: &'a State, task: &'a Task) -> &'a str {
+pub fn project_name<'a>(state: &'a State, task: &'a Task) -> &'a str {
     state
         .store
         .projects
@@ -467,7 +509,7 @@ pub fn group_line(state: &State, group: &Group) -> Line<'static> {
             "Today".to_owned()
         }
         GroupKind::Section(name) => name.clone().unwrap_or_else(|| "No section".to_owned()),
-        GroupKind::Day(day) => upcoming::day_label(*day),
+        GroupKind::Day(day) => upcoming::day_label(*day, state.today),
         GroupKind::Project(name) => name.clone(),
     };
     spans.push(Span::styled(name, bold));

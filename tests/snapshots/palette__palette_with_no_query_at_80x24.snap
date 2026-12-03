@@ -17,7 +17,7 @@ expression: text(&app)
 │ │ Complete the task, or reopen it                                        x │ │
 │ │ Add a task                                                             a │ │
 │ │ Change the priority                                                    p │ │
-│ │ Set or clear the due date                                              d │ │
+│ │ Set or clear the due date                                          d, td │ │
 │ │ Edit the content                                                       e │ │
 │ └ Esc close ───────────────────────────────────────────────────────────────┘ │
 │                                                                              │

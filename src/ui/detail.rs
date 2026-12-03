@@ -159,17 +159,15 @@ fn build(
     match edits(PromptField::DueDate) {
         Some(prompt) => {
             input = Some(lines.len());
-            let value_room = room.saturating_sub(FIELD_WIDTH);
-            let mut line = vec![Span::styled(format!("{:FIELD_WIDTH$}", "Due"), muted)];
-            line.extend(prompt::input_line(state, prompt, value_room).spans);
-            lines.push(Line::from(line));
-            let mut hint = vec![Span::raw(" ".repeat(FIELD_WIDTH))];
-            hint.extend(prompt::hint_line(state, prompt, value_room).spans);
-            lines.push(Line::from(hint));
+            lines.extend(field_input(state, "Due", prompt, room));
         }
         None => lines.extend(field(state, "Due", due_pieces(state, task), width)),
     }
-    lines.extend(plan_lines(state, task, width));
+    let (plan, plan_input) = plan_lines(state, task, width, editing);
+    if let Some(row) = plan_input {
+        input = Some(lines.len() + row);
+    }
+    lines.extend(plan);
     let labels = if task.labels.is_empty() {
         vec![("None".to_owned(), muted)]
     } else {
@@ -178,19 +176,11 @@ fn build(
     lines.extend(field(state, "Labels", labels, width));
 
     lines.push(Line::default());
-    match edits(PromptField::Description) {
-        Some(prompt) => {
-            input = Some(lines.len());
-            lines.push(prompt::input_line(state, prompt, room));
-            lines.push(prompt::hint_line(state, prompt, room));
-        }
-        None if task.description.trim().is_empty() => {
-            lines.push(Line::styled("No description.", muted));
-        }
-        None => {
-            for paragraph in task.description.lines() {
-                lines.extend(wrap(&plain(paragraph), width, &[], &[]));
-            }
+    if task.description.trim().is_empty() {
+        lines.push(Line::styled("No description.", muted));
+    } else {
+        for paragraph in task.description.lines() {
+            lines.extend(wrap(&plain(paragraph), width, &[], &[]));
         }
     }
 
@@ -217,13 +207,6 @@ fn build(
             lines.push(Line::default());
         }
         lines.extend(comment_lines(state, comment, width));
-    }
-    if let Some(prompt) = edits(PromptField::Comment) {
-        lines.push(Line::default());
-        lines.push(Line::styled("New comment", bold));
-        input = Some(lines.len());
-        lines.push(prompt::input_line(state, prompt, room));
-        lines.push(prompt::hint_line(state, prompt, room));
     }
 
     lines.push(Line::default());
@@ -265,15 +248,40 @@ fn due_pieces(state: &State, task: &Task) -> Pieces {
     pieces
 }
 
+/// The input of `prompt` in place of the field `name`: the line being
+/// typed after the field's name, and the hint under it, `room` columns
+/// wide in all.
+fn field_input(state: &State, name: &str, prompt: &Prompt, room: usize) -> [Line<'static>; 2] {
+    let value_room = room.saturating_sub(FIELD_WIDTH);
+    let muted = style::muted(state.theme());
+    let mut line = vec![Span::styled(format!("{name:FIELD_WIDTH$}"), muted)];
+    line.extend(prompt::input_line(state, prompt, value_room).spans);
+    let mut hint = vec![Span::raw(" ".repeat(FIELD_WIDTH))];
+    hint.extend(prompt::hint_line(state, prompt, value_room).spans);
+    [Line::from(line), Line::from(hint)]
+}
+
 /// The Deadline, Duration and Reminders fields, each only when `task` has
-/// one: a reminder per row, location reminders left out.
-fn plan_lines(state: &State, task: &Task, width: u16) -> Vec<Line<'static>> {
+/// one: a reminder per row, location reminders left out. `editing`'s input
+/// takes the Deadline's place, or follows the reminders for a new one; also
+/// the line the input is on.
+fn plan_lines(
+    state: &State,
+    task: &Task,
+    width: u16,
+    editing: Option<&Prompt>,
+) -> (Vec<Line<'static>>, Option<usize>) {
     let mut lines = Vec::new();
+    let mut input = None;
+    let room = usize::from(width);
     let deadline = task
         .deadline
         .as_ref()
         .and_then(|deadline| dates::format_deadline(deadline, state.today, state.theme()));
-    if let Some(deadline) = deadline {
+    if let Some(prompt) = editing.filter(|prompt| prompt.field == PromptField::Deadline) {
+        input = Some(lines.len());
+        lines.extend(field_input(state, "Deadline", prompt, room));
+    } else if let Some(deadline) = deadline {
         let mark = format!("{} {}", state.icons().deadline, deadline.text);
         lines.extend(field(
             state,
@@ -289,11 +297,16 @@ fn plan_lines(state: &State, task: &Task, width: u16) -> Vec<Line<'static>> {
     let reminders = state.store.reminders_of(&task.id).filter_map(|reminder| {
         dates::format_reminder(reminder, state.today, state.now.time_zone())
     });
-    for (index, reminder) in reminders.enumerate() {
-        let name = if index == 0 { "Reminders" } else { "" };
+    let mut name = "Reminders";
+    for reminder in reminders {
         lines.extend(field(state, name, plain(reminder), width));
+        name = "";
     }
-    lines
+    if let Some(prompt) = editing.filter(|prompt| prompt.field == PromptField::Reminder) {
+        input = Some(lines.len());
+        lines.extend(field_input(state, name, prompt, room));
+    }
+    (lines, input)
 }
 
 /// `Subtasks  1/3 done` and a row for each subtask, when `task` has any.

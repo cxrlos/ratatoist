@@ -56,6 +56,17 @@ impl TextField {
         self.cursor += line.len();
     }
 
+    /// Replaces the bytes in `range`, which must start and end on character
+    /// boundaries, with `with`, leaving the cursor after it. A range that
+    /// is not one changes nothing.
+    pub fn replace(&mut self, range: std::ops::Range<usize>, with: &str) {
+        if self.text.get(range.clone()).is_none() {
+            return;
+        }
+        self.cursor = range.start + with.len();
+        self.text.replace_range(range, with);
+    }
+
     /// Deletes the character left of the cursor.
     pub fn backspace(&mut self) -> bool {
         let Some(c) = self.before_cursor().chars().next_back() else {
@@ -183,6 +194,16 @@ mod tests {
         field.delete_word();
         assert_eq!(field.text(), "buy milk");
         assert_eq!(field.before_cursor(), "buy ");
+    }
+
+    #[test]
+    fn replace_puts_the_cursor_after_the_new_text() {
+        let mut field = TextField::new("buy #ho milk");
+        field.replace(4..7, "#Home");
+        assert_eq!(field.text(), "buy #Home milk");
+        assert_eq!(field.before_cursor(), "buy #Home");
+        field.replace(2..99, "x");
+        assert_eq!(field.text(), "buy #Home milk");
     }
 
     #[test]

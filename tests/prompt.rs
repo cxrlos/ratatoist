@@ -1,8 +1,8 @@
 #![cfg(test)]
 
-//! The one prompt for a comment and a task's content, description and due
-//! date: named for the field and the task, prefilled where it edits, and
-//! kept open with the reason when Enter cannot send.
+//! The one prompt for a task's content and due date: named for the field
+//! and the task, prefilled where it edits, and kept open with the reason
+//! when Enter cannot send.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use insta::assert_snapshot;
@@ -88,9 +88,7 @@ fn screen(app: &App<TestBackend>) -> String {
 #[test]
 fn each_edit_key_opens_the_prompt_named_for_its_field_and_the_task() {
     for (edit, field, title) in [
-        ('c', PromptField::Comment, "Comment on"),
         ('e', PromptField::Content, "Content of"),
-        ('E', PromptField::Description, "Description of"),
         ('d', PromptField::DueDate, "Due date of"),
     ] {
         // Below the wide layout the detail is not on screen, so the prompt
@@ -132,9 +130,9 @@ fn a_due_date_opens_empty_with_the_due_date_in_force() {
 fn the_bar_names_what_enter_does_in_the_prompt() {
     let mut app = demo();
 
-    send(&mut app, [key('c')]);
+    send(&mut app, [key('e')]);
 
-    assert!(screen(&app).contains("Enter send"));
+    assert!(screen(&app).contains("Enter set"));
     assert!(!screen(&app).contains("Enter choose"));
 }
 
@@ -151,7 +149,6 @@ fn ctrl_u_clears_the_line() {
 fn enter_with_nothing_to_send_keeps_the_prompt_open_with_the_reason() {
     for (edit, reason) in [
         ('e', "A task needs content"),
-        ('c', "A comment needs text"),
         ('d', "Type a date, or no date to clear it"),
     ] {
         let mut app = demo();
@@ -168,38 +165,23 @@ fn enter_with_nothing_to_send_keeps_the_prompt_open_with_the_reason() {
 #[test]
 fn editing_a_refused_line_drops_the_reason() {
     let mut app = demo();
-    send(&mut app, [key('c'), press(KeyCode::Enter)]);
+    send(&mut app, [key('e'), ctrl('u'), press(KeyCode::Enter)]);
     assert!(prompt(&app).unwrap().error.is_some());
 
     send(&mut app, [key('x')]);
 
     assert_eq!(prompt(&app).unwrap().error, None);
-    assert!(!screen(&app).contains("A comment needs text"));
+    assert!(!screen(&app).contains("A task needs content"));
 }
 
 #[test]
 fn pasting_into_a_refused_line_drops_the_reason() {
     let mut app = demo();
-    send(&mut app, [key('c'), press(KeyCode::Enter)]);
+    send(&mut app, [key('d'), press(KeyCode::Enter)]);
 
-    send(&mut app, [Event::Paste("On my way".to_owned())]);
+    send(&mut app, [Event::Paste("tomorrow".to_owned())]);
 
     assert_eq!(prompt(&app).unwrap().error, None);
-}
-
-#[test]
-fn an_empty_description_clears_it() {
-    let mut app = demo();
-    let (id, _) = focused(&app);
-
-    send(&mut app, [key('E'), ctrl('u')]);
-    let effects = send(&mut app, [press(KeyCode::Enter)]);
-
-    let sent = commands(&effects);
-    assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].args["id"], id.as_str());
-    assert_eq!(sent[0].args["description"], "");
-    assert!(prompt(&app).is_none());
 }
 
 #[test]
@@ -252,8 +234,8 @@ fn a_due_date_shows_as_typed_until_todoist_answers_with_the_task() {
 fn esc_closes_the_prompt_and_sends_nothing() {
     let mut app = demo();
 
-    send(&mut app, [key('c')]);
-    send(&mut app, typed("on my way"));
+    send(&mut app, [key('d')]);
+    send(&mut app, typed("tomorrow"));
     let effects = send(&mut app, [press(KeyCode::Esc)]);
 
     assert!(commands(&effects).is_empty());
@@ -264,7 +246,7 @@ fn esc_closes_the_prompt_and_sends_nothing() {
 fn a_long_line_keeps_the_cursor_in_view() {
     let mut app = demo();
 
-    send(&mut app, [key('c')]);
+    send(&mut app, [key('d')]);
     send(&mut app, typed(&"word ".repeat(30)));
     send(&mut app, typed("end"));
 
@@ -273,24 +255,9 @@ fn a_long_line_keeps_the_cursor_in_view() {
 }
 
 #[test]
-fn the_comment_prompt_at_80x24() {
-    let mut app = demo();
-    send(&mut app, [key('c')]);
-    send(&mut app, typed("Booked for Monday"));
-    assert_snapshot!(app.backend());
-}
-
-#[test]
 fn the_content_prompt_at_80x24() {
     let mut app = demo();
     send(&mut app, [key('e')]);
-    assert_snapshot!(app.backend());
-}
-
-#[test]
-fn the_description_prompt_at_80x24() {
-    let mut app = demo();
-    send(&mut app, [key('E')]);
     assert_snapshot!(app.backend());
 }
 

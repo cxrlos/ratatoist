@@ -13,9 +13,11 @@ mod messages;
 pub mod palette;
 pub mod picker;
 pub mod prompt;
+mod quick_add;
 pub mod release;
+mod search;
+mod settings;
 pub mod style;
-pub mod task_form;
 pub mod text;
 pub mod theme;
 mod upcoming;
@@ -24,7 +26,7 @@ pub mod which_key;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect, Size};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Paragraph};
+use ratatui::widgets::{Block, Clear, Paragraph};
 
 use crate::app::{Action, Modal, Pane, Screen, State};
 use crate::keys::{self, Context};
@@ -54,7 +56,6 @@ pub fn draw(frame: &mut Frame, state: &State) {
         match modal {
             Modal::Picker(picker) => picker::render(state, picker, frame, body_area),
             Modal::Confirm(confirm) => confirm::render(state, confirm, frame, body_area),
-            Modal::Form(form) => task_form::render(state, form, frame, body_area),
             // A prompt on the task whose detail shows draws in the detail.
             Modal::Prompt(prompt) if list::prompt_in_place(state, body_area.width).is_none() => {
                 prompt::render(state, prompt, frame, body_area);
@@ -64,6 +65,9 @@ pub fn draw(frame: &mut Frame, state: &State) {
             Modal::WhichKey { prefix } => which_key::render(state, prefix, frame, body_area),
             Modal::Messages { scroll } => messages::render(state, *scroll, frame, body_area),
             Modal::Palette(palette) => palette::render(state, palette, frame, body_area),
+            Modal::Search(search) => search::render(state, search, frame, body_area),
+            Modal::Settings { scroll } => settings::render(state, *scroll, frame, body_area),
+            Modal::QuickAdd(quick_add) => quick_add::render(state, quick_add, frame, body_area),
         }
     }
     hints::render(state, frame, bar_area);
@@ -223,6 +227,12 @@ pub fn messages_max_scroll(state: &State, viewport: Size) -> u16 {
     messages::max_scroll(state, body_area(state, viewport))
 }
 
+/// How many rows the settings overlay scrolls before its last row shows,
+/// on a terminal of `viewport`.
+pub fn settings_max_scroll(state: &State, viewport: Size) -> u16 {
+    settings::max_scroll(state, body_area(state, viewport))
+}
+
 /// The notice under the body, cut into rows of `width` cells: the newest
 /// failure in the error style until the next key, or else the plain notice,
 /// muted.
@@ -293,6 +303,25 @@ pub fn popup_block(state: &State) -> Block<'static> {
         .style(style::base(state.theme()))
 }
 
+/// Clears `popup` for a popup to draw on. A wide character that starts
+/// just left of it and spills into it is blanked too: left alone, the
+/// terminal would draw its second half over the popup's left border and
+/// skip the rest of that row.
+pub fn clear_popup(frame: &mut Frame, popup: Rect) {
+    frame.render_widget(Clear, popup);
+    let Some(left) = popup.x.checked_sub(1) else {
+        return;
+    };
+    let buffer = frame.buffer_mut();
+    for y in popup.top()..popup.bottom() {
+        if let Some(cell) = buffer.cell_mut(Position::new(left, y))
+            && text::width(cell.symbol()) > 1
+        {
+            cell.set_symbol(" ");
+        }
+    }
+}
+
 /// A `width` by `height` box centred in `area`, shrunk to fit.
 pub fn centered(area: Rect, width: u16, height: u16) -> Rect {
     let width = width.min(area.width);
@@ -333,6 +362,28 @@ mod tests {
 
     fn texts(lines: &[Line]) -> Vec<String> {
         lines.iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn clearing_a_popup_blanks_a_wide_character_straddling_its_left_edge() {
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(8, 1)).unwrap();
+        terminal
+            .draw(|frame| {
+                text::draw(frame, "a買b", frame.area());
+                clear_popup(frame, Rect::new(2, 0, 4, 1));
+                text::draw(frame, "|xy|", Rect::new(2, 0, 4, 1));
+            })
+            .unwrap();
+
+        let row: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(ratatui::buffer::Cell::symbol)
+            .collect();
+        assert_eq!(row, "a |xy|  ");
     }
 
     #[test]

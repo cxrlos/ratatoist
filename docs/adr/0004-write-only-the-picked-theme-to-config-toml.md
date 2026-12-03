@@ -12,3 +12,5 @@ ratatoist writes exactly one key of `config.toml`, `[theme] name`, when I pick a
 ## Consequences
 
 `config.toml` now has two writers, me and ratatoist, for one key. If I edit the file while ratatoist runs and then pick a theme, the write is based on what is on disk at that moment, so my edit survives; an editor holding an unsaved buffer can still overwrite the pick. A key other than `[theme] name` is never written, and adding one needs a new ADR. The write runs on the runtime's one writer, off the loop and in order, and a quit waits for it; a failed write goes to the messages log and the session keeps the theme. ratatoist still never rewrites the file to fix a problem it reports.
+
+Editing the whole file in `$EDITOR` from the settings overlay, and reloading it live, is [ADR 0006](0006-edit-config-toml-in-editor-and-reload-it-live.md).

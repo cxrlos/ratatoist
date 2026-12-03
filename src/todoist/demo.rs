@@ -80,6 +80,9 @@ pub fn account(now: &Zoned) -> Account {
             "items": items,
             "notes": notes,
             "reminders": reminders(&at),
+            "user_plan_limits": {
+                "current": { "plan_name": "pro", "reminders": true, "reminders_at_due": true },
+            },
         }),
         completed: json!({ "items": completed(&at) }),
     }
@@ -142,7 +145,7 @@ impl TodoistClient for DemoClient {
                 .iter()
                 .filter_map(|command| store.apply(command))
                 .collect();
-            let ids: Vec<&str> = request
+            let named: Vec<&str> = request
                 .commands
                 .iter()
                 .filter_map(|command| {
@@ -151,6 +154,8 @@ impl TodoistClient for DemoClient {
                 })
                 .chain(mapping.iter().map(|(_, real)| real.as_str()))
                 .collect();
+            // A move takes the subtasks along, so they changed too.
+            let ids: Vec<String> = named.iter().flat_map(|id| store.family(id)).collect();
             let touched: Vec<Value> = store
                 .list("items")
                 .iter()
@@ -205,6 +210,11 @@ impl TodoistClient for DemoClient {
             .collect())
     }
 
+    async fn quick_add(&self, text: &str) -> Result<Task, ClientError> {
+        let item = self.store().quick_add(text);
+        decode(item)
+    }
+
     fn live_events(&self, url: &str) -> impl Stream<Item = LiveMessage> + Send + 'static {
         self.fake.live_events(url)
     }
@@ -221,36 +231,6 @@ impl Store {
         let args = &command.args;
         let id = args["id"].as_str().unwrap_or_default().to_owned();
         match command.r#type.as_str() {
-            "item_add" => {
-                let real_id = self.new_id();
-                let mut item = Item::new(
-                    &real_id,
-                    args["project_id"].as_str().unwrap_or(INBOX),
-                    args["content"].as_str().unwrap_or_default(),
-                )
-                .0;
-                for field in [
-                    "priority",
-                    "description",
-                    "section_id",
-                    "parent_id",
-                    "labels",
-                ] {
-                    if !args[field].is_null() {
-                        item[field] = args[field].clone();
-                    }
-                }
-                if let Some(due) = args["due_string"].as_str().and_then(|s| due(s, self.today)) {
-                    item["due"] = due;
-                }
-                let items = self.list("items");
-                // Seeded orders are unique across the account, so one past
-                // the highest puts the new task last wherever it lands.
-                let last = items.iter().filter_map(|i| i["child_order"].as_i64()).max();
-                item["child_order"] = json!(last.map_or(0, |order| order + 1));
-                items.push(item);
-                command.temp_id.clone().map(|temp| (temp, real_id))
-            }
             "item_complete" => {
                 if !self.advance(&id) {
                     self.close(&id);
@@ -266,13 +246,28 @@ impl Store {
                 None
             }
             "item_update" => {
-                merge(self.list("items"), &id, args, &["id", "due_string"]);
                 let today = self.today;
-                if let Some(due) = args["due_string"].as_str().and_then(|s| due(s, today))
+                let due = match args.get("due") {
+                    Some(set) => Some(set_due(set, &id, self)),
+                    None => args["due_string"].as_str().and_then(|s| due(s, today)),
+                };
+                merge(self.list("items"), &id, args, &["id", "due_string", "due"]);
+                if let Some(due) = due
                     && let Some(item) = self.list("items").iter_mut().find(|i| i["id"] == id)
                 {
                     item["due"] = due;
                 }
+                None
+            }
+            "item_update_date_complete" => {
+                let due = set_due(&args["due"], &id, self);
+                if let Some(item) = self.list("items").iter_mut().find(|i| i["id"] == id) {
+                    item["due"] = due;
+                }
+                None
+            }
+            "item_move" => {
+                self.move_item(&id, args);
                 None
             }
             "project_update" => {
@@ -301,6 +296,28 @@ impl Store {
                 }
                 command.temp_id.clone().map(|temp| (temp, real_id))
             }
+            "reminder_add" => {
+                let real_id = self.new_id();
+                let mut reminder = json!({
+                    "id": real_id,
+                    "item_id": args["item_id"],
+                    "type": args["type"],
+                    "notify_uid": USER,
+                    "is_deleted": false,
+                    "is_urgent": false,
+                });
+                for field in ["minute_offset", "due"] {
+                    if !args[field].is_null() {
+                        reminder[field] = args[field].clone();
+                    }
+                }
+                self.list("reminders").push(reminder);
+                command.temp_id.clone().map(|temp| (temp, real_id))
+            }
+            "reminder_delete" => {
+                self.list("reminders").retain(|r| r["id"] != id.as_str());
+                None
+            }
             _ => None,
         }
     }
@@ -326,9 +343,8 @@ impl Store {
         true
     }
 
-    /// Completes the task `id` and, as Todoist does, every open subtask
-    /// under it.
-    fn close(&mut self, id: &str) {
+    /// The open task `id` and every open subtask under it, `id` first.
+    fn family(&mut self, id: &str) -> Vec<String> {
         let mut family = vec![id.to_owned()];
         let mut next = 0;
         while let Some(parent) = family.get(next).cloned() {
@@ -340,6 +356,71 @@ impl Store {
             );
             next += 1;
         }
+        family
+    }
+
+    /// Moves the task `id` under the parent task, or to the project or
+    /// section, `args` names, with its subtasks, as `item_move` does: last
+    /// among the parent's subtasks or the top-level tasks there.
+    fn move_item(&mut self, id: &str, args: &Value) {
+        if let Some(parent_id) = args["parent_id"].as_str() {
+            let parent = self
+                .list("items")
+                .iter()
+                .find(|item| item["id"] == parent_id)
+                .map(|item| (item["project_id"].clone(), item["section_id"].clone()));
+            let Some((project_id, section_id)) = parent else {
+                return;
+            };
+            self.place(id, project_id, section_id, json!(parent_id));
+            return;
+        }
+        let (project_id, section_id) = match args["section_id"].as_str() {
+            Some(section_id) => {
+                let project = self
+                    .list("sections")
+                    .iter()
+                    .find(|section| section["id"] == section_id)
+                    .map(|section| section["project_id"].clone());
+                let Some(project) = project else {
+                    return;
+                };
+                (project, json!(section_id))
+            }
+            None => match args["project_id"].as_str() {
+                Some(project_id) => (json!(project_id), Value::Null),
+                None => return,
+            },
+        };
+        self.place(id, project_id, section_id, Value::Null);
+    }
+
+    /// Puts the task `id` and its subtasks in `project_id` and
+    /// `section_id`, `id` under `parent_id` and last by order.
+    fn place(&mut self, id: &str, project_id: Value, section_id: Value, parent_id: Value) {
+        let family = self.family(id);
+        let items = self.list("items");
+        let last = items.iter().filter_map(|i| i["child_order"].as_i64()).max();
+        for item in items.iter_mut() {
+            let Some(item_id) = item["id"].as_str() else {
+                continue;
+            };
+            if !family.iter().any(|member| member == item_id) {
+                continue;
+            }
+            if item_id == id {
+                item["parent_id"] = parent_id.clone();
+                item["child_order"] = json!(last.map_or(0, |order| order + 1));
+            }
+            item["project_id"] = project_id.clone();
+            item["section_id"] = section_id.clone();
+        }
+    }
+
+    /// Completes the task `id` and, as Todoist does, every open subtask
+    /// under it.
+    fn close(&mut self, id: &str) {
+        let family = self.family(id);
         let completed_at = self.timestamp();
         for id in family {
             let items = self.list("items");
@@ -369,6 +450,78 @@ impl Store {
             next = item["parent_id"].as_str().map(str::to_owned);
             self.list("items").push(item);
         }
+    }
+
+    /// Adds the task a Quick Add line describes, read with the app's own
+    /// preview parser, and returns it. Of dates it reads a due form `due`
+    /// knows as the content's last word, and a deadline in braces in one of
+    /// those forms; a label it does not have yet is created.
+    fn quick_add(&mut self, text: &str) -> Value {
+        let parsed = crate::app::parse_quick_add(text);
+        let id_named = |list: &[Value], name: &str, project: Option<&str>| {
+            list.iter()
+                .filter(|e| project.is_none_or(|p| e["project_id"] == p))
+                .find(|e| {
+                    e["name"]
+                        .as_str()
+                        .is_some_and(|n| n.eq_ignore_ascii_case(name))
+                })
+                .and_then(|e| e["id"].as_str())
+                .map(str::to_owned)
+        };
+        let project_id = parsed
+            .project
+            .as_deref()
+            .and_then(|name| id_named(self.list("projects"), name, None))
+            .unwrap_or_else(|| INBOX.to_owned());
+        let section_id = parsed
+            .section
+            .as_deref()
+            .and_then(|name| id_named(self.list("sections"), name, Some(&project_id)));
+        let today = self.today;
+        let (content, due_on) = match parsed.content.rsplit_once(' ') {
+            Some((rest, last)) => match due(last, today).filter(|due| !due.is_null()) {
+                Some(due) => (rest.to_owned(), due),
+                None => (parsed.content.clone(), Value::Null),
+            },
+            None => (parsed.content.clone(), Value::Null),
+        };
+        for label in &parsed.labels {
+            if id_named(self.list("labels"), label, None).is_none() {
+                let order = self.list("labels").len();
+                self.list("labels").push(json!({
+                    "id": format!("l-{label}"),
+                    "name": label,
+                    "color": "grey",
+                    "item_order": order,
+                    "is_favorite": false,
+                    "is_deleted": false,
+                }));
+            }
+        }
+        let real_id = self.new_id();
+        let mut item = Item::new(&real_id, &project_id, &content).0;
+        item["section_id"] = json!(section_id);
+        item["labels"] = json!(parsed.labels);
+        item["priority"] = json!(parsed.priority.map_or(1, |p| p.api()));
+        item["description"] = json!(parsed.description.unwrap_or_default());
+        item["due"] = due_on;
+        if let Some(date) = parsed
+            .deadline
+            .as_deref()
+            .and_then(|deadline| due(deadline, today))
+            .filter(|due| !due.is_null())
+        {
+            item["deadline"] = json!({ "date": date["date"], "lang": "en" });
+        }
+        let last = self
+            .list("items")
+            .iter()
+            .filter_map(|i| i["child_order"].as_i64())
+            .max();
+        item["child_order"] = json!(last.map_or(0, |order| order + 1));
+        self.list("items").push(item.clone());
+        item
     }
 
     fn new_id(&mut self) -> String {
@@ -437,6 +590,35 @@ fn due(string: &str, today: Date) -> Option<Value> {
         "string": string,
         "lang": "en",
     }))
+}
+
+/// The due an `item_update` `due` object sets on task `id`: none for
+/// `null`; otherwise `date`, still recurring when it comes with the due
+/// string of a recurring due, as Todoist keeps the rule and makes the date
+/// its current occurrence.
+fn set_due(set: &Value, id: &str, store: &mut Store) -> Value {
+    let Some(date) = set["date"].as_str() else {
+        return Value::Null;
+    };
+    let old = store
+        .list("items")
+        .iter()
+        .find(|item| item["id"] == id)
+        .map(|item| item["due"].clone())
+        .unwrap_or(Value::Null);
+    let recurring = old["is_recurring"] == true && set["string"].is_string();
+    let string = if recurring {
+        set["string"].clone()
+    } else {
+        json!(date)
+    };
+    json!({
+        "date": date,
+        "is_recurring": recurring,
+        "string": string,
+        "lang": set["lang"].as_str().unwrap_or("en"),
+        "timezone": old["timezone"],
+    })
 }
 
 /// How far apart a recurring task's dates are.

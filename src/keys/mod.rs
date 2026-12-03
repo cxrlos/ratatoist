@@ -15,7 +15,7 @@ pub use registry::{
     spec,
 };
 
-use crate::app::{Modal, Pane, Screen, State};
+use crate::app::{Pane, Screen, State};
 
 /// Where a binding applies. Several contexts are active at once, most
 /// specific first, and the first one that binds a key wins.
@@ -32,17 +32,20 @@ pub enum Context {
     Browse,
     /// The Projects screen, ahead of [`Context::Browse`] there.
     Projects,
+    /// The Upcoming list, ahead of [`Context::List`] there.
+    Upcoming,
     /// An overlay such as the cheatsheet, which takes every key.
     Overlay,
 }
 
 impl Context {
-    pub const ALL: [Context; 6] = [
+    pub const ALL: [Context; 7] = [
         Context::Global,
         Context::List,
         Context::Detail,
         Context::Browse,
         Context::Projects,
+        Context::Upcoming,
         Context::Overlay,
     ];
 
@@ -54,6 +57,7 @@ impl Context {
             Context::Detail => "detail",
             Context::Browse => "browse",
             Context::Projects => "projects",
+            Context::Upcoming => "upcoming",
             Context::Overlay => "overlay",
         }
     }
@@ -71,6 +75,7 @@ impl Context {
             Context::Detail => "Task detail",
             Context::Browse => "Projects and Labels",
             Context::Projects => "Projects",
+            Context::Upcoming => "Upcoming",
             Context::Overlay => "Overlays",
         }
     }
@@ -79,15 +84,15 @@ impl Context {
 /// The contexts taking keys now, most specific first. An open which-key
 /// popup is ignored: it only waits for the rest of a chord from below it.
 pub fn active_contexts(state: &State) -> Vec<Context> {
-    let overlay = state
-        .modals
-        .iter()
-        .rev()
-        .find(|modal| !matches!(modal, Modal::WhichKey { .. }));
-    match overlay {
+    match active_overlay(state) {
         Some(_) => vec![Context::Overlay],
         None => screen_contexts(state),
     }
+}
+
+/// The kind of the overlay that takes keys now, under any which-key popup.
+pub fn active_overlay(state: &State) -> Option<OverlayKind> {
+    state.modals.iter().rev().find_map(OverlayKind::of)
 }
 
 /// The contexts of the screen and its focused pane under any overlay.
@@ -103,6 +108,9 @@ pub fn screen_contexts(state: &State) -> Vec<Context> {
             vec![Context::Projects, Context::Browse, Context::Global]
         }
         (_, Pane::Browse) => vec![Context::Browse, Context::Global],
+        (Screen::Upcoming, Pane::Tasks) => {
+            vec![Context::Upcoming, Context::List, Context::Global]
+        }
         (_, Pane::Tasks) => vec![Context::List, Context::Global],
     }
 }

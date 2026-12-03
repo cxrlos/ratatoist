@@ -80,14 +80,19 @@ fn line_items(state: &State, rows: &[HintRow]) -> (HintRow, Vec<Item>) {
     (label.or(rows.first().copied()).unwrap_or(HintRow::Do), all)
 }
 
-/// Whether typed keys go to a text field now: the open prompt's, the
-/// add-task form's active text field, or the palette's or a picker's query.
+/// Whether typed keys go to a text field now: the open prompt's or
+/// quick-add line's, or the query of the palette, the search or a picker.
 fn takes_text(state: &State) -> bool {
-    match state.top_modal() {
-        Some(Modal::Prompt(_) | Modal::Palette(_) | Modal::Picker(_)) => true,
-        Some(Modal::Form(form)) => form.editing(),
-        _ => false,
-    }
+    matches!(
+        state.top_modal(),
+        Some(
+            Modal::Prompt(_)
+                | Modal::QuickAdd(_)
+                | Modal::Palette(_)
+                | Modal::Picker(_)
+                | Modal::Search(_)
+        )
+    )
 }
 
 /// The items of `row` for the active contexts, merged by word in registry

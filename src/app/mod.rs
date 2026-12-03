@@ -4,47 +4,74 @@
 
 mod action;
 mod browse;
+mod compose;
 mod confirm;
+mod date_input;
+mod deadline;
 mod effect;
 mod event;
 mod failure;
 mod live;
 mod modal;
+mod move_task;
 mod palette;
 mod picker;
 mod prompt;
+mod quick_add;
 mod release;
+mod reminders;
+mod reschedule;
+mod search;
+mod settings;
 mod state;
 mod store;
 mod sync;
-mod task_form;
+mod task_labels;
 mod text_field;
+mod undo;
+mod upcoming;
 mod update;
 mod view;
 
-pub use action::{Action, Editable};
+pub use action::{Action, Editable, RescheduleTo};
 pub use browse::{LabelRow, TreeItem, TreeRow};
+pub use compose::Writing;
 pub use confirm::{Confirm, Confirmed};
 pub use effect::Effect;
 pub use event::Event;
 pub use failure::{ERROR_LOG_CAP, ErrorKind, ErrorLog, Failure, LoadError};
 pub use live::{LIVE_DEBOUNCE, LiveLink, POLL_INTERVAL};
 pub use modal::Modal;
+pub use move_task::Destination;
 pub use palette::{
     Palette, PaletteEntry, palette_can_step_down, palette_has_selection, palette_highlight,
     palette_matches,
 };
-pub use picker::{Choice, Entry, Picker, PickerKind, open_picker};
+pub use picker::{Choice, Entry, Picker, PickerKind, can_toggle_entry, open_picker};
 pub use prompt::{Prompt, PromptField, open_prompt};
+pub use quick_add::{
+    Completion, MAX_COMPLETIONS, Named, Parsed as QuickAddParse, Preview, QuickAdd,
+    can_accept_completion, completions, escape as escape_name, highlight as completion_highlight,
+    is_being_added, parse as parse_quick_add, preview,
+};
 pub use release::ReleaseState;
+pub use reminders::can_edit_reminders;
+pub use reschedule::{can_postpone_overdue, can_reschedule};
+pub use search::{Excerpt, Search, SearchGroup, SearchHit, can_toggle_completed, search_results};
+pub(crate) use settings::apply as apply_settings;
+pub use settings::{
+    OldSettings, SECTIONS, SETTINGS, SettingRow, Settings, Source, can_edit_config, section_of,
+    why_not_editable,
+};
 pub use state::{
-    COUNTED_FILTERS, DEFAULT_IDLE_TIMEOUT_SECS, DEFAULT_WIDE_LAYOUT_COLUMNS, Indicator, ListFilter,
-    OverviewStats, Pane, Screen, Sort, State, SyncHealth, UserRecord,
+    COUNTED_FILTERS, DEFAULT_IDLE_TIMEOUT_SECS, DEFAULT_UPCOMING_DAYS, DEFAULT_WIDE_LAYOUT_COLUMNS,
+    Indicator, ListFilter, OverviewStats, Pane, Screen, Sort, State, SyncHealth, UserRecord,
 };
 pub use store::{Keyed, Merged, Stamped, Store, Table};
 pub use sync::command_request;
-pub use task_form::{FormField, TaskForm};
 pub use text_field::TextField;
+pub use undo::can_undo;
+pub use upcoming::can_move_week;
 pub use update::{Update, perform, update};
 pub use view::{Group, GroupKind, ListRow};
 
@@ -99,6 +126,20 @@ impl<B: Backend> App<B> {
 
     pub fn backend(&self) -> &B {
         self.terminal.backend()
+    }
+
+    /// Draws the whole screen again, as after another program drew over it.
+    /// Clears and forgets the last frame as `Terminal::clear` does, through
+    /// `resize`, then draws as a resize to the current size does.
+    pub fn redraw_all(&mut self) -> Result<(), B::Error> {
+        let size = self.terminal.size()?;
+        self.terminal
+            .resize(ratatui::layout::Rect::new(0, 0, size.width, size.height))?;
+        self.handle(Event::Resize {
+            width: size.width,
+            height: size.height,
+        })?;
+        Ok(())
     }
 
     fn draw(&mut self) -> Result<(), B::Error> {

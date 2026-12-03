@@ -353,7 +353,7 @@ fn the_error_screens_keep_the_bar_live() {
 }
 
 #[test]
-fn upcoming_groups_the_next_seven_days_by_day() {
+fn upcoming_shows_overdue_then_each_day() {
     let mut app = app();
 
     send(&mut app, [key('3')]);

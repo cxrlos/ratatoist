@@ -69,7 +69,7 @@ fn listed(app: &App<TestBackend>) -> Vec<String> {
         .iter()
         .filter_map(|row| match row {
             ListRow::Task { task, depth } => Some(format!("{}@{depth}", task.id)),
-            ListRow::Header(_) => None,
+            ListRow::Header(_) | ListRow::Deadline(_) | ListRow::NothingDue => None,
         })
         .collect()
 }

@@ -407,3 +407,58 @@ fn a_theme_picked_while_the_old_macos_folder_is_read_is_kept_there() {
     assert_eq!(reloaded.theme.as_deref(), Some("Nord"));
     assert_eq!(reloaded.keys.preset, ratatoist::keys::Preset::Standard);
 }
+
+#[test]
+fn the_keys_set_with_a_good_value_are_named() {
+    let config = config::parse(
+        "[ui]\nicons = \"nerd\"\n[keys]\npreset = \"vim\"\n[updates]\ncheck = true\n",
+        &[],
+    );
+
+    assert_eq!(config.set, ["keys.preset", "ui.icons", "updates.check"]);
+}
+
+#[test]
+fn a_section_a_bad_value_resets_is_named_and_its_good_keys_are_not_set() {
+    let config = config::parse(
+        "[ui]\nicons = \"nerd\"\nwide-layout-columns = -1\n[sync]\nidle-timeout = 60\n",
+        &[],
+    );
+
+    assert_eq!(config.defaulted, ["ui"]);
+    assert_eq!(config.set, ["sync.idle-timeout"]);
+}
+
+#[test]
+fn a_bad_binding_an_unknown_theme_and_a_syntax_error_name_their_sections() {
+    let config = config::parse(
+        "[keys.list]\nmove-down = \"<Nope>\"\n[theme]\nname = \"paper\"\n[sync]\nidle-timeout = \n",
+        &[],
+    );
+
+    assert_eq!(config.defaulted, ["sync", "keys", "theme"]);
+}
+
+#[test]
+fn a_syntax_error_before_any_table_defaults_every_section() {
+    let config = config::parse("= 1\n[ui]\nicons = \"nerd\"\n", &[]);
+
+    assert_eq!(config.defaulted, ["ui", "keys", "theme", "sync", "updates"]);
+}
+
+#[test]
+fn table_headers_are_listed_with_their_lines() {
+    let config = config::parse(
+        "# mine\n[ui]\nicons = \"nerd\"\n\n[keys.list]\nnoop = [\"x\"]\n[sync]\n",
+        &[],
+    );
+
+    assert_eq!(
+        config.tables,
+        [
+            (2, "ui".to_owned()),
+            (5, "keys".to_owned()),
+            (7, "sync".to_owned())
+        ]
+    );
+}

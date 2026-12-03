@@ -28,6 +28,13 @@ async fn main() -> ExitCode {
     }
 }
 
+/// Starts logging on the blocking pool: creating the log folder and
+/// opening the file would otherwise block a runtime worker.
+async fn start_logging() -> Result<tracing_appender::non_blocking::WorkerGuard> {
+    let dir = paths::state_dir()?;
+    tokio::task::spawn_blocking(move || logging::init(&dir)).await?
+}
+
 async fn start(cli: Cli) -> Result<()> {
     if let Some(Command::Auth(command)) = &cli.command {
         return auth::run(command.clone()).await;
@@ -37,7 +44,7 @@ async fn start(cli: Cli) -> Result<()> {
         // The demo account is fictional: it reads nothing from the config
         // or cache folder (no config.toml, themes, settings or cache) and
         // writes nothing there, so it always starts from defaults.
-        let _log_guard = logging::init(&paths::state_dir()?)?;
+        let _log_guard = start_logging().await?;
         let config = Config::default();
         let mut state = runtime::initial_state(&config, None);
         let releases = release_check(&cli, &config, &mut state);
@@ -49,7 +56,7 @@ async fn start(cli: Cli) -> Result<()> {
     for warning in &config.warnings {
         eprintln!("{warning}");
     }
-    let _log_guard = logging::init(&paths::state_dir()?)?;
+    let _log_guard = start_logging().await?;
     let mut state = runtime::initial_state(&config, Some(&config.dir));
     let releases = release_check(&cli, &config, &mut state);
     let resolved = match tokio::task::spawn_blocking(auth::resolve).await? {

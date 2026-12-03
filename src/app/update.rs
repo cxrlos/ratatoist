@@ -4,22 +4,26 @@ use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
 use ratatui::layout::Size;
 use tracing::info;
 
+use super::compose;
 use super::confirm;
 use super::failure::{ErrorKind, Failure};
 use super::live;
 use super::modal::Modal;
 use super::palette::{self, Palette};
-use super::picker::{Choice, PickerKind, open_picker};
+use super::picker::{self, Choice, PickerKind, open_picker};
 use super::prompt::{PromptField, open_prompt};
 use super::release;
 use super::state::{ListFilter, Pane, Screen};
 use super::sync::{OptimisticOp, new_uuid, startup_sync_request};
-use super::task_form::{FormField, TODAY, TaskForm};
 use super::text_field::TextField;
 use super::{Action, Editable, Effect, Event, State};
+use super::{
+    deadline, move_task, quick_add, reminders, reschedule, search, settings, task_labels, undo,
+    upcoming,
+};
 use crate::config_write::ThemeNotSaved;
 use crate::keys::{self, Key, Resolution};
-use crate::todoist::model::{Comment, Due, Task};
+use crate::todoist::model::{Comment, Deadline, Task};
 use crate::todoist::sync::SyncCommand;
 use crate::todoist::{CompletedQuery, CompletedWindow};
 use crate::ui;
@@ -55,7 +59,10 @@ impl Update {
 /// The session keeps the theme either way.
 fn theme_saved(state: &mut State, slug: &str, result: Result<(), ThemeNotSaved>) -> bool {
     match result {
-        Ok(()) => false,
+        Ok(()) => {
+            state.settings.config.theme = Some(state.theme().name.clone());
+            false
+        }
         Err(ThemeNotSaved::Refused { path, why }) => {
             state.notice = Some(format!(
                 "The theme lasts this session only: {path} {why}, so it was left alone"
@@ -124,6 +131,10 @@ pub fn update(state: &mut State, event: Event) -> Update {
             state.commands_sent(&uuids, result, &mut effects);
             Update::redraw(effects)
         }
+        Event::QuickAdded { request, result } => {
+            quick_add::answered(state, &request, result, &mut effects);
+            Update::redraw(effects)
+        }
         Event::Comments {
             task_id,
             fetch_seq,
@@ -142,6 +153,14 @@ pub fn update(state: &mut State, event: Event) -> Update {
         }
         Event::Live(message) => Update {
             redraw: live::message(state, message, &mut effects),
+            effects,
+        },
+        Event::EditorClosed { writing, result } => {
+            let redraw = compose::closed(state, writing, result, &mut effects);
+            Update { redraw, effects }
+        }
+        Event::ConfigEdited(result) => Update {
+            redraw: settings::config_edited(state, result),
             effects,
         },
         Event::LiveSyncDue => {
@@ -259,12 +278,11 @@ impl TextEdit {
     }
 }
 
-/// The text field that takes typed keys now: the open prompt's, or the
-/// add-task form's active text field.
+/// The text field that takes typed keys now: the open prompt's or
+/// quick-add line's.
 fn focused_field(state: &mut State) -> Option<&mut TextField> {
     match state.top_modal() {
-        Some(Modal::Prompt(_)) => Some(&mut state.input),
-        Some(Modal::Form(form)) if form.editing() => Some(&mut state.input),
+        Some(Modal::Prompt(_) | Modal::QuickAdd(_)) => Some(&mut state.input),
         _ => None,
     }
 }
@@ -292,6 +310,16 @@ fn type_text(state: &mut State, key: Key) -> Option<Update> {
             effects: Vec::new(),
         });
     }
+    if let Some(Modal::Search(search)) = state.top_modal_mut() {
+        let redraw = edit_query(&mut search.query, edit);
+        if redraw {
+            search.selected = 0;
+        }
+        return Some(Update {
+            redraw,
+            effects: Vec::new(),
+        });
+    }
     let field = focused_field(state)?;
     let redraw = edit.apply(field);
     if redraw {
@@ -303,12 +331,12 @@ fn type_text(state: &mut State, key: Key) -> Option<Update> {
     })
 }
 
-/// Drops the reason the prompt or the add-task form last refused Enter,
+/// Drops the reason the prompt or the quick-add line last refused Enter,
 /// once the user edits or moves on, so it never shows under text it no
 /// longer applies to.
 fn forget_refusal(state: &mut State) {
     match state.modals.last_mut() {
-        Some(Modal::Form(form)) => form.error = None,
+        Some(Modal::QuickAdd(_)) => quick_add::edited(state),
         Some(Modal::Prompt(prompt)) => prompt.error = None,
         _ => {}
     }
@@ -351,6 +379,15 @@ fn paste(state: &mut State, text: &str) -> Update {
         palette.selected = 0;
         return Update::redraw(Vec::new());
     }
+    if let Some(Modal::Search(search)) = state.top_modal_mut() {
+        let line = text.replace(['\n', '\r'], " ");
+        if line.is_empty() {
+            return Update::default();
+        }
+        search.query.push_str(&line);
+        search.selected = 0;
+        return Update::redraw(Vec::new());
+    }
     match focused_field(state) {
         Some(field) if !text.is_empty() => {
             field.paste(text);
@@ -364,7 +401,10 @@ fn paste(state: &mut State, text: &str) -> Update {
 /// Whether `key` runs a number pick that can run now.
 fn picks_by_number(state: &State, key: Key) -> bool {
     let contexts = keys::active_contexts(state);
-    match state.keymap.resolve(&contexts, &[key]) {
+    match state
+        .keymap
+        .resolve(&contexts, keys::active_overlay(state), &[key])
+    {
         Resolution::Action(action @ Action::PickNumber(_)) => {
             keys::spec(action).is_some_and(|spec| spec.availability(state).can_run())
         }
@@ -385,7 +425,8 @@ fn press(state: &mut State, key: Key) -> Update {
     keys.push(key);
 
     let contexts = keys::active_contexts(state);
-    let mut update = match state.keymap.resolve(&contexts, &keys) {
+    let overlay = keys::active_overlay(state);
+    let mut update = match state.keymap.resolve(&contexts, overlay, &keys) {
         Resolution::Action(action) => perform(state, action),
         Resolution::Prefix => {
             state.modals.push(Modal::WhichKey { prefix: keys });
@@ -408,6 +449,9 @@ pub fn perform(state: &mut State, action: Action) -> Update {
 impl State {
     /// Runs `action`; whether the screen changed.
     fn perform(&mut self, action: Action, effects: &mut Vec<Effect>) -> bool {
+        if quick_add::waits_for_id(self, action) {
+            return false;
+        }
         match action {
             Action::Quit => {
                 info!("quit requested");
@@ -447,8 +491,6 @@ impl State {
             Action::ScrollUp => self.scroll_overlay(-1),
             Action::Accept => self.accept(effects),
             Action::PickNumber(n) => self.pick_number(n, effects),
-            Action::NextField => self.move_form_field(1),
-            Action::PreviousField => self.move_form_field(-1),
             Action::MoveDown
             | Action::MoveUp
             | Action::MoveToTop
@@ -472,12 +514,9 @@ impl State {
                 self.complete_selected_task(effects);
                 true
             }
-            Action::AddTask => {
-                self.open_form();
-                true
-            }
-            Action::Edit(field) => self.edit(field),
-            Action::Comment => open_prompt(self, PromptField::Comment),
+            Action::AddTask => quick_add::open(self),
+            Action::Edit(field) => self.edit(field, effects),
+            Action::Comment => compose::comment(self, effects),
             Action::ToggleFold => self.toggle_fold(),
             Action::OpenAllFolds => {
                 self.keep_focus(|state| {
@@ -500,6 +539,19 @@ impl State {
             }
             Action::ToggleFavourite => self.toggle_favourite(effects),
             Action::LoadOlderCompleted => self.load_older_completed(effects),
+            Action::Reschedule(to) => reschedule::reschedule(self, to, effects),
+            Action::PostponeOverdue => reschedule::postpone_overdue(self, effects),
+            Action::MoveTask => move_task::open(self),
+            Action::EditReminders => reminders::open(self),
+            Action::ToggleEntry => picker::toggle_entry(self),
+            Action::Undo => undo::undo(self, effects),
+            Action::Search => search::open(self),
+            Action::ToggleSearchCompleted => search::toggle_completed(self),
+            Action::NextWeek => upcoming::move_week(self, 1),
+            Action::PreviousWeek => upcoming::move_week(self, -1),
+            Action::ShowSettings => settings::open(self),
+            Action::EditConfig => settings::edit_config(self, effects),
+            Action::AcceptCompletion => quick_add::accept_completion(self),
         }
     }
 
@@ -514,6 +566,7 @@ impl State {
             Screen::Inbox | Screen::Today | Screen::Upcoming => Pane::Tasks,
         };
         self.list_filter = ListFilter::default();
+        self.upcoming_week = 0;
         self.selected_task = 0;
         self.detail_scroll = 0;
         true
@@ -524,7 +577,13 @@ impl State {
     /// project's list to the Projects tree.
     fn close(&mut self) -> bool {
         match self.top_modal() {
-            Some(Modal::Prompt(_) | Modal::Form(_)) => {
+            Some(Modal::QuickAdd(_)) => {
+                if !quick_add::close_list(self) {
+                    self.cancel_input();
+                }
+                return true;
+            }
+            Some(Modal::Prompt(_)) => {
                 self.cancel_input();
                 return true;
             }
@@ -558,6 +617,7 @@ impl State {
     fn scroll_overlay(&mut self, step: isize) -> bool {
         match self.top_modal() {
             Some(Modal::Cheatsheet { .. }) => return self.scroll_cheatsheet(step),
+            Some(Modal::Settings { .. }) => return settings::scroll(self, step),
             Some(Modal::Palette(_)) => {
                 let action = if step > 0 {
                     Action::ScrollDown
@@ -566,6 +626,7 @@ impl State {
                 };
                 return palette::step(self, action);
             }
+            Some(Modal::Search(_)) => return search::step(self, step),
             _ => {}
         }
         if let Some(&Modal::Messages { scroll: before }) = self.top_modal() {
@@ -582,7 +643,7 @@ impl State {
         }
         match self.modals.last_mut() {
             Some(Modal::Picker(picker)) => picker.select_by(step),
-            Some(Modal::Form(_)) => self.move_form_field(step.signum()),
+            Some(Modal::QuickAdd(_)) => quick_add::step(self, step),
             _ => false,
         }
     }
@@ -613,6 +674,9 @@ impl State {
                 effects.append(&mut update.effects);
                 update.redraw
             }
+            Some(Modal::Picker(picker)) if picker.is_multi() => {
+                picker::accept_marked(self, effects)
+            }
             Some(Modal::Picker(picker)) => match picker.selected().cloned() {
                 Some(choice) => self.choose(choice, effects),
                 None => false,
@@ -621,15 +685,22 @@ impl State {
                 self.submit_prompt(effects);
                 true
             }
-            Some(Modal::Form(_)) => self.accept_form(effects),
+            Some(Modal::QuickAdd(_)) => quick_add::submit(self, effects),
             Some(Modal::Confirm(_)) => confirm::confirm(self, effects),
+            Some(Modal::Search(_)) => search::accept(self),
             _ => false,
         }
     }
 
     /// Chooses entry `n` of the picker on top, counting from 1 among the
-    /// entries its filter leaves.
+    /// entries its filter leaves, or marks or unmarks it in a multi-select
+    /// picker.
     fn pick_number(&mut self, n: u8, effects: &mut Vec<Effect>) -> bool {
+        if let Some(Modal::Picker(picker)) = self.modals.last_mut()
+            && picker.is_multi()
+        {
+            return picker.toggle_nth(usize::from(n));
+        }
         match self.top_modal() {
             Some(Modal::Picker(picker)) => match picker.nth(usize::from(n)).cloned() {
                 Some(choice) => self.choose(choice, effects),
@@ -641,15 +712,12 @@ impl State {
 
     /// Closes the picker on top and applies `choice`.
     fn choose(&mut self, choice: Choice, effects: &mut Vec<Effect>) -> bool {
+        if choice == Choice::Inert {
+            return false;
+        }
         self.modals.pop();
         match choice {
-            Choice::Priority(priority) => {
-                if let Some(Modal::Form(form)) = self.modals.last_mut() {
-                    form.priority = priority.api();
-                } else {
-                    self.apply_priority(priority.api(), effects);
-                }
-            }
+            Choice::Priority(priority) => self.apply_priority(priority.api(), effects),
             Choice::Sort(sort) => {
                 info!(sort = sort.label(), "sort changed");
                 self.keep_focus(|state| state.sort = sort);
@@ -659,11 +727,9 @@ impl State {
                 self.keep_focus(|state| state.list_filter = filter);
                 self.fetch_completed_if_shown(effects);
             }
-            Choice::Project(project_id) => {
-                if let Some(Modal::Form(form)) = self.modals.last_mut() {
-                    form.project_id = project_id;
-                }
-            }
+            Choice::Destination(destination) => move_task::move_to(self, destination, effects),
+            // A multi-select picker marks labels; Enter applies them all.
+            Choice::Label(_) => {}
             Choice::Theme(index) => {
                 if let Some(theme) = self.themes.get(index) {
                     self.notice = Some(format!("{} is the theme", theme.name));
@@ -673,17 +739,23 @@ impl State {
                     self.theme_idx = index;
                 }
             }
+            Choice::AddReminder => {
+                reminders::open_add(self);
+            }
+            Choice::Reminder(id) => {
+                reminders::remove(self, &id, effects);
+            }
+            Choice::Inert => {}
         }
         true
     }
 
     /// Runs `change` on the task list, then focuses the task focused before
     /// when it is still visible, or the nearest row when it is not.
-    fn keep_focus(&mut self, change: impl FnOnce(&mut Self)) {
+    pub(crate) fn keep_focus(&mut self, change: impl FnOnce(&mut Self)) {
         let focused = self.selected_task().map(|task| task.id.clone());
         change(self);
-        let position =
-            focused.and_then(|id| self.visible_tasks().iter().position(|task| task.id == id));
+        let position = focused.and_then(|id| self.task_row(&id));
         match position {
             Some(position) => self.selected_task = position,
             None => self.clamp_selected_task(),
@@ -797,8 +869,9 @@ impl State {
     }
 
     /// Opens the edit of `field` of the focused task: the priority picker,
-    /// or the prompt for the matching detail field.
-    fn edit(&mut self, field: Editable) -> bool {
+    /// the editor for the description, or the prompt for the matching
+    /// detail field.
+    fn edit(&mut self, field: Editable, effects: &mut Vec<Effect>) -> bool {
         let field = match field {
             Editable::Priority => {
                 let Some(task) = self.selected_task() else {
@@ -808,8 +881,10 @@ impl State {
                 open_picker(self, PickerKind::Priority);
                 return true;
             }
+            Editable::Labels => return task_labels::open(self),
+            Editable::Deadline => return deadline::open(self),
             Editable::Content => PromptField::Content,
-            Editable::Description => PromptField::Description,
+            Editable::Description => return compose::describe(self, effects),
             Editable::DueDate => PromptField::DueDate,
         };
         open_prompt(self, field)
@@ -819,7 +894,7 @@ impl State {
     /// subtasks, a task's subtasks in a project, or the focused folder.
     fn toggle_fold(&mut self) -> bool {
         match (self.active_pane, self.screen) {
-            (Pane::Tasks, Screen::Today) => self.keep_focus(|state| {
+            (Pane::Tasks, Screen::Today | Screen::Upcoming) => self.keep_focus(|state| {
                 state.overdue_section_collapsed = !state.overdue_section_collapsed;
             }),
             (Pane::Tasks, Screen::Inbox | Screen::Projects) => self.toggle_collapse(),
@@ -942,23 +1017,6 @@ impl State {
         self.send_command(command, op, effects);
     }
 
-    /// Opens the add-task form on the project in view, else the Inbox, due
-    /// today on Today.
-    fn open_form(&mut self) {
-        let project_id = self
-            .list_project()
-            .or_else(|| self.store.projects.iter().find(|p| p.is_inbox()))
-            .map(|p| p.id.clone())
-            .unwrap_or_default();
-        let due_string = match self.screen {
-            Screen::Today => TODAY.to_owned(),
-            _ => String::new(),
-        };
-        self.modals
-            .push(Modal::Form(TaskForm::new(project_id, due_string)));
-        self.input = TextField::default();
-    }
-
     /// Enter in the prompt: sends what it writes, or keeps it open with the
     /// reason when the text cannot be sent.
     fn submit_prompt(&mut self, effects: &mut Vec<Effect>) {
@@ -972,126 +1030,38 @@ impl State {
         }
         let field = prompt.field;
         match field {
-            PromptField::Comment => self.submit_comment(text, effects),
+            PromptField::Deadline => match deadline::parse(&text, self.today) {
+                Ok(day) => {
+                    let day = day.map(|day| day.to_string()).unwrap_or_default();
+                    self.submit_field_edit(field, day, effects);
+                }
+                Err(reason) => {
+                    prompt.error = Some(reason);
+                    return;
+                }
+            },
+            PromptField::Reminder => {
+                let task_id = prompt.task_id.clone();
+                if let Err(reason) = reminders::add(self, &task_id, &text, effects) {
+                    if let Some(Modal::Prompt(prompt)) = self.modals.last_mut() {
+                        prompt.error = Some(reason);
+                    }
+                    return;
+                }
+            }
             _ => self.submit_field_edit(field, text, effects),
         }
         self.cancel_input();
     }
 
-    /// Enter in the add-task form: on a text row it adds the task; on the
-    /// priority or the project it opens that row's picker.
-    fn accept_form(&mut self, effects: &mut Vec<Effect>) -> bool {
-        let Some(Modal::Form(form)) = self.top_modal() else {
-            return false;
-        };
-        match form.field {
-            FormField::Priority => open_picker(self, PickerKind::Priority),
-            FormField::Project => open_picker(self, PickerKind::Project),
-            FormField::Content | FormField::Due => {
-                self.commit_form_field();
-                self.submit_task_form(effects);
-            }
-        }
-        true
-    }
-
-    /// Keeps the typed text in the form's focused text row.
-    fn commit_form_field(&mut self) {
-        let text = self.input.text().to_owned();
-        if let Some(Modal::Form(form)) = self.modals.last_mut() {
-            match form.field {
-                FormField::Content => form.content = text,
-                FormField::Due => form.due_string = text,
-                FormField::Priority | FormField::Project => {}
-            }
-        }
-    }
-
-    /// Focuses `field` of the add-task form, loading its text into the
-    /// input when it takes text.
-    fn focus_form_field(&mut self, field: FormField) {
-        let Some(Modal::Form(form)) = self.modals.last_mut() else {
-            return;
-        };
-        form.field = field;
-        self.input = match field {
-            FormField::Content => TextField::new(form.content.clone()),
-            FormField::Due => TextField::new(form.due_string.clone()),
-            FormField::Priority | FormField::Project => TextField::default(),
-        };
-    }
-
-    /// Moves the add-task form to the row `step` away, wrapping, keeping
-    /// what was typed.
-    fn move_form_field(&mut self, step: isize) -> bool {
-        self.commit_form_field();
-        forget_refusal(self);
-        let Some(Modal::Form(form)) = self.top_modal() else {
-            return false;
-        };
-        let field = form.field.step(step);
-        self.focus_form_field(field);
-        true
-    }
-
-    /// Adds the form's task: at once as a row with a temp id, which the
-    /// answer to `item_add` replaces with the real one. Empty content keeps
-    /// the form open on the content row with the reason.
-    fn submit_task_form(&mut self, effects: &mut Vec<Effect>) {
-        let Some(Modal::Form(form)) = self.modals.last_mut() else {
-            return;
-        };
-        let content = form.content.trim().to_owned();
-        if let Some(reason) = PromptField::Content.refusal(&content) {
-            form.error = Some(reason);
-            self.focus_form_field(FormField::Content);
-            return;
-        }
-        let form = form.clone();
-        let due_string = form.due_string.trim().to_owned();
-        let temp_id = new_uuid();
-
-        // The one due string known without Todoist: Today's default, so the
-        // row shows on Today at once.
-        let due = due_string.eq_ignore_ascii_case(TODAY).then(|| Due {
-            date: self.today.to_string(),
-            string: Some(due_string.clone()),
-            ..Due::default()
-        });
-        self.store.tasks.upsert(Task {
-            id: temp_id.clone(),
-            content: content.clone(),
-            project_id: form.project_id.clone(),
-            priority: form.priority,
-            due,
-            ..Task::default()
-        });
-
-        let mut args = serde_json::json!({
-            "content": content,
-            "project_id": form.project_id,
-        });
-        if !due_string.is_empty() {
-            args["due_string"] = serde_json::Value::String(due_string);
-        }
-        if form.priority > 1 {
-            args["priority"] = serde_json::Value::from(form.priority);
-        }
-
-        let command = SyncCommand {
-            r#type: "item_add".to_string(),
-            temp_id: Some(temp_id.clone()),
-            uuid: new_uuid(),
-            args,
-        };
-        self.send_command(command, Some(OptimisticOp::TaskAdded { temp_id }), effects);
-        self.cancel_input();
-    }
-
-    fn submit_comment(&mut self, content: String, effects: &mut Vec<Effect>) {
-        let Some(task_id) = self.edit_task.take() else {
-            return;
-        };
+    /// Adds `content` as a comment on `task_id` at once, under a temp id
+    /// the answer to `note_add` replaces.
+    pub(super) fn submit_comment(
+        &mut self,
+        task_id: String,
+        content: String,
+        effects: &mut Vec<Effect>,
+    ) {
         let temp_id = new_uuid();
 
         let optimistic = Comment {
@@ -1150,13 +1120,21 @@ impl State {
                 self.pending_due.insert(task_id.clone(), value.clone());
                 serde_json::json!({ "id": task_id, "due_string": value })
             }
-            PromptField::Description => {
+            // `value` is a `YYYY-MM-DD` day, or empty to clear it.
+            PromptField::Deadline => {
+                let deadline = (!value.is_empty()).then_some(Deadline {
+                    date: value,
+                    lang: None,
+                });
+                let sent = deadline
+                    .as_ref()
+                    .map(|deadline| serde_json::json!({ "date": deadline.date }));
                 if let Some(t) = self.store.tasks.by_id_mut(&task_id) {
-                    t.description = value.clone();
+                    t.deadline = deadline;
                 }
-                serde_json::json!({ "id": task_id, "description": value })
+                serde_json::json!({ "id": task_id, "deadline": sent })
             }
-            PromptField::Comment => return,
+            PromptField::Reminder => return,
         };
 
         let command = SyncCommand {
@@ -1174,14 +1152,14 @@ impl State {
 
     fn cancel_input(&mut self) {
         self.modals
-            .retain(|m| !matches!(m, Modal::Prompt(_) | Modal::Form(_)));
+            .retain(|m| !matches!(m, Modal::Prompt(_) | Modal::QuickAdd(_)));
         self.input = TextField::default();
         self.edit_task = None;
     }
 
     /// The task the closing prompt or priority picker opened on, as it is
     /// now; `None` once it is gone.
-    fn edit_target(&mut self) -> Option<Task> {
+    pub(crate) fn edit_target(&mut self) -> Option<Task> {
         let id = self.edit_task.take()?;
         self.store.tasks.by_id(&id).cloned()
     }

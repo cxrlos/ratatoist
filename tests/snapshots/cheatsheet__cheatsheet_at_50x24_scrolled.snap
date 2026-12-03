@@ -9,18 +9,18 @@ expression: text(&app)
 │  ○ Wa│  Esc          close or step back │··· P4│
 │  ▿ Pl│                                  │▮▯▯ P3│
 │    ○ │ Edit the task                    │··· P4│
-│  ○ Re│  x    complete / reopen          │··· P4│
-│      │  a    add a task                 │      │
-│      │  p    priority                   │      │
-│      │  d    due date                   │      │
-│      │  e/E  content / description      │      │
-│      │  c    comment                    │      │
-│      │                                  │      │
-│      │ App                              │      │
-│      │  1/2/3/4/5  screens              │      │
-│      │  R          re-sync              │      │
-│      │  ?          keys                 │      │
-│      │  :,C-k      palette              │      │
+│  ○ Re│  x     complete / reopen         │··· P4│
+│      │  a     add a task                │      │
+│      │  p     priority                  │      │
+│      │  d,td  due date                  │      │
+│      │  e/E   content / description     │      │
+│      │  c     comment                   │      │
+│      │  L     labels                    │      │
+│      │  m     move                      │      │
+│      │  D     deadline                  │      │
+│      │  r     reminders                 │      │
+│      │  tt    due today                 │      │
+│      │  tm    due tomorrow              │      │
 │      └ Esc close ───────────────────────┘      │
 └────────────────────────────────────────────────┘
  Move │ j/k move                                  

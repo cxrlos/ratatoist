@@ -10,9 +10,11 @@ use super::failure::{ErrorLog, Failure, LoadError};
 use super::live::LiveLink;
 use super::modal::Modal;
 use super::release::ReleaseState;
+use super::settings::Settings;
 use super::store::{Stamped, Store};
 use super::sync::OptimisticOp;
 use super::text_field::TextField;
+use super::undo::UndoEntry;
 use super::view::Lists;
 use crate::auth::Source;
 use crate::keys::Keymap;
@@ -28,6 +30,9 @@ pub const DEFAULT_IDLE_TIMEOUT_SECS: u64 = 300;
 /// focused task's detail side by side, unless `[ui] wide-layout-columns`
 /// says otherwise.
 pub const DEFAULT_WIDE_LAYOUT_COLUMNS: u16 = 120;
+
+/// How many days Upcoming shows, unless `[ui] upcoming-days` says otherwise.
+pub const DEFAULT_UPCOMING_DAYS: u8 = 14;
 
 /// Everything the screen shows, and nothing else: no client, channel,
 /// terminal or file handle. Rendering reads only this.
@@ -56,16 +61,21 @@ pub struct State {
     /// From this many columns on, a task list and the detail of its focused
     /// task show side by side; below it the focused pane fills the body.
     pub wide_layout_columns: u16,
+    /// How many days Upcoming shows from its first day.
+    pub upcoming_days: u8,
+    /// How many weeks after today Upcoming starts; switching screens sets
+    /// it back to 0.
+    pub upcoming_week: u16,
     /// The keys in force: the preset and the overrides from `config.toml`.
     pub keymap: Keymap,
     /// Overlays, drawn bottom to top; the top one takes keys. A
     /// [`Modal::WhichKey`] on top holds the chord typed so far.
     pub modals: Vec<Modal>,
-    /// The text of the open prompt, or of the add-task form's active text
-    /// field.
+    /// The text of the open prompt or quick-add line.
     pub input: TextField,
-    /// The task the open prompt or priority picker writes to, taken when it
-    /// opened, so a sync that reorders the list cannot retarget it.
+    /// The task the open prompt, or the priority, labels, move or reminders
+    /// picker, writes to, taken when it opened, so a sync that reorders the
+    /// list cannot retarget it.
     pub edit_task: Option<String>,
     /// The tasks whose subtasks are folded away.
     pub collapsed: Stamped<HashSet<String>>,
@@ -156,6 +166,10 @@ pub struct State {
     /// What each command still waiting for Todoist does, as `complete "Buy
     /// oat milk"`, keyed by its uuid, to name it if it fails.
     pub(crate) pending_actions: HashMap<String, String>,
+    /// The writes `u` can reverse, oldest first: each flush of undoable
+    /// writes the user made this session, kept while in flight and once
+    /// Todoist accepted it.
+    pub(crate) undo_stack: Vec<UndoEntry>,
     /// The newest state an incremental sync brought for a task with a write
     /// in flight, by task id, applied once its last write settles.
     pub(crate) parked: HashMap<String, Task>,
@@ -165,6 +179,9 @@ pub struct State {
     /// The tasks and projects last found in a parent cycle, so each cycle
     /// is logged once.
     pub(crate) reported_cycles: HashSet<String>,
+    /// The config read and where to edit it, for the settings overlay and
+    /// the live reload.
+    pub settings: Settings,
 }
 
 impl State {
@@ -180,6 +197,8 @@ impl State {
             selected_task: 0,
             active_pane: Pane::Tasks,
             wide_layout_columns: DEFAULT_WIDE_LAYOUT_COLUMNS,
+            upcoming_days: DEFAULT_UPCOMING_DAYS,
+            upcoming_week: 0,
             keymap: Keymap::default(),
             modals: Vec::new(),
             input: TextField::default(),
@@ -227,9 +246,11 @@ impl State {
             temp_id_pending: HashMap::new(),
             pending_order: Vec::new(),
             pending_actions: HashMap::new(),
+            undo_stack: Vec::new(),
             parked: HashMap::new(),
             lists: RefCell::new(None),
             reported_cycles: HashSet::new(),
+            settings: Settings::default(),
         }
     }
 

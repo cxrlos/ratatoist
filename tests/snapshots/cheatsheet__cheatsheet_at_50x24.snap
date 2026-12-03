@@ -14,13 +14,13 @@ expression: "text(&on_the_list(\"\", 50, 24))"
 │      │  Esc          close or step back │      │
 │      │                                  │      │
 │      │ Edit the task                    │      │
-│      │  x    complete / reopen          │      │
-│      │  a    add a task                 │      │
-│      │  p    priority                   │      │
-│      │  d    due date                   │      │
-│      │  e/E  content / description      │      │
-│      │  c    comment                    │      │
-│      │                                  │      │
+│      │  x     complete / reopen         │      │
+│      │  a     add a task                │      │
+│      │  p     priority                  │      │
+│      │  d,td  due date                  │      │
+│      │  e/E   content / description     │      │
+│      │  c     comment                   │      │
+│      │  L     labels                    │      │
 │      └ Esc close ───────────────────────┘      │
 └────────────────────────────────────────────────┘
  Move │ j/k move                                  
