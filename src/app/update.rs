@@ -470,7 +470,13 @@ impl State {
                 confirm::quit(self, effects);
                 matches!(self.top_modal(), Some(Modal::Confirm(_)))
             }
-            Action::ShowScreen(screen) => self.show_screen(screen),
+            Action::ShowScreen(screen) => {
+                let shown = self.show_screen(screen);
+                if shown && screen == Screen::Analytics {
+                    analytics::shown(self, effects);
+                }
+                shown
+            }
             // Logged out or with a rejected token there is nothing to sync,
             // and a sync answered by the stand-in client would save its token.
             Action::Resync if self.load_error.is_some() => false,

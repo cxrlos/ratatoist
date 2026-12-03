@@ -223,7 +223,8 @@ impl TodoistClient for DemoClient {
     }
 
     async fn completed_stats(&self) -> Result<CompletedStats, ClientError> {
-        Ok(CompletedStats::default())
+        let body = self.store().stats();
+        decode(body)
     }
 
     async fn activities(&self, _query: ActivityQuery) -> Result<ActivityPage, ClientError> {
@@ -556,6 +557,147 @@ impl Store {
 
     fn completed(&mut self) -> &mut Vec<Value> {
         list(&mut self.account.completed["items"])
+    }
+}
+
+/// The demo's goals: one task a day, five a week, weekends off.
+const DAILY_GOAL: u32 = 1;
+const WEEKLY_GOAL: u32 = 5;
+const DAYS_OFF: [Weekday; 2] = [Weekday::Saturday, Weekday::Sunday];
+
+impl Store {
+    /// The completion stats as Todoist's `GET /tasks/completed/stats`
+    /// body, counted from the account's completed tasks: the days and
+    /// weeks up to today, the streaks over every completion, and karma
+    /// growing by five a task.
+    fn stats(&self) -> Value {
+        let days: Vec<Date> = self.account.completed["items"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|item| {
+                item["completed_at"]
+                    .as_str()?
+                    .parse::<jiff::Timestamp>()
+                    .ok()
+            })
+            .map(|at| at.to_zoned(self.zone.clone()).date())
+            .collect();
+        let on = |day: Date| days.iter().filter(|&&d| d == day).count() as u32;
+        let offset = |day: Date, n: i64| day.checked_add(Span::new().days(n)).unwrap_or(day);
+        let monday_of = |day: Date| offset(day, -i64::from(day.weekday().to_monday_zero_offset()));
+        let monday = monday_of(self.today);
+        let in_week = |from: Date| (0..7).map(|n| on(offset(from, n))).sum::<u32>();
+        let days_items: Vec<Value> = (-6..=0)
+            .map(|n| {
+                let day = offset(self.today, n);
+                json!({ "date": day.to_string(), "items": [], "total_completed": on(day) })
+            })
+            .collect();
+        let week_items: Vec<Value> = (-3..=0)
+            .map(|n| {
+                let from = offset(monday, 7 * n);
+                json!({
+                    "from": from.to_string(),
+                    "to": offset(from, 6).to_string(),
+                    "items": [],
+                    "total_completed": in_week(from),
+                })
+            })
+            .collect();
+        let first = days.iter().min().copied().unwrap_or(self.today);
+        let daily = streaks(first, self.today, 1, |day| {
+            let met = on(day) >= DAILY_GOAL;
+            if !met && DAYS_OFF.contains(&day.weekday()) {
+                None
+            } else {
+                Some(met)
+            }
+        });
+        let weekly = streaks(monday_of(first), monday, 7, |from| {
+            Some(in_week(from) >= WEEKLY_GOAL)
+        });
+        let total = days.len();
+        json!({
+            "days_items": days_items,
+            "week_items": week_items,
+            "project_colors": {},
+            "completed_count": total,
+            "karma": 1000 + 5 * total,
+            "karma_trend": "up",
+            "karma_graph_data": [],
+            "karma_last_update": 5.0,
+            "karma_update_reasons": [],
+            "goals": {
+                "user": USER,
+                "user_id": USER,
+                "daily_goal": DAILY_GOAL,
+                "weekly_goal": WEEKLY_GOAL,
+                "ignore_days": [6, 0],
+                "vacation_mode": 0,
+                "karma_disabled": 0,
+                "current_daily_streak": daily.current,
+                "current_weekly_streak": weekly.current,
+                "last_daily_streak": daily.last,
+                "last_weekly_streak": weekly.last,
+                "max_daily_streak": daily.longest,
+                "max_weekly_streak": weekly.longest,
+            },
+        })
+    }
+}
+
+/// The current, previous and longest streaks as Todoist's `StreakInfo`
+/// bodies.
+struct StreakBodies {
+    current: Value,
+    last: Value,
+    longest: Value,
+}
+
+/// The runs of periods `step` days apart, from `first` to `newest`, that
+/// `met` says met the goal (`None` for one that neither counts nor breaks
+/// a run). The newest period, still under way, breaks no run.
+fn streaks(
+    first: Date,
+    newest: Date,
+    step: i64,
+    met: impl Fn(Date) -> Option<bool>,
+) -> StreakBodies {
+    let mut runs: Vec<(u32, Date, Date)> = Vec::new();
+    let mut run: Option<(u32, Date, Date)> = None;
+    let mut period = first;
+    while period <= newest {
+        match met(period) {
+            Some(true) => {
+                let end = period
+                    .checked_add(Span::new().days(step - 1))
+                    .unwrap_or(period);
+                run = Some(match run {
+                    Some((count, start, _)) => (count + 1, start, end),
+                    None => (1, period, end),
+                });
+            }
+            Some(false) if period < newest => runs.extend(run.take()),
+            _ => {}
+        }
+        let Ok(next) = period.checked_add(Span::new().days(step)) else {
+            break;
+        };
+        period = next;
+    }
+    let body = |run: Option<(u32, Date, Date)>| match run {
+        Some((count, start, end)) => {
+            json!({ "count": count, "start": start.to_string(), "end": end.to_string() })
+        }
+        None => json!({ "count": 0, "start": null, "end": null }),
+    };
+    let longest = runs.iter().chain(&run).max_by_key(|run| run.0).copied();
+    StreakBodies {
+        current: body(run),
+        last: body(runs.last().copied()),
+        longest: body(longest),
     }
 }
 

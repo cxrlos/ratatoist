@@ -106,6 +106,18 @@ _Avoid_: star, pin, bookmark
 Todoist's score for the user's productivity, with daily and weekly goals and streaks.
 _Avoid_: points, score
 
+**Goal**:
+How many tasks the user means to complete in a day (the daily goal) or a week (the weekly goal), set in Todoist. Days off (`ignore_days`) and vacation mode pause the daily goal.
+_Avoid_: target, quota
+
+**Streak**:
+A run of consecutive days or weeks in which the user met the goal; Todoist keeps the current one and the longest, each with its first and last day.
+_Avoid_: chain, run
+
+**Completion history**:
+What the Analytics tab shows of completed tasks over time: the last seven days and four weeks from Todoist's stats, and twelve weeks as a heatmap counted from the completed tasks, by day in the user's zone.
+_Avoid_: activity (the activity log), productivity graph
+
 ## Sync
 
 **Sync token**:

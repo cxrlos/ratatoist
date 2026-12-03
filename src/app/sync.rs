@@ -268,6 +268,9 @@ impl State {
                 self.rolled_back.remove(task_id);
             }
             self.pending_actions.insert(command.uuid.clone(), action);
+            if matches!(command.r#type.as_str(), "item_close" | "item_complete") {
+                super::analytics::completion_sent(self, &command.uuid);
+            }
             if let Some(op) = op {
                 self.temp_id_pending.insert(command.uuid.clone(), op);
                 self.pending_order.push(command.uuid.clone());
@@ -574,6 +577,7 @@ impl State {
         self.comments.clear();
         self.completed_cache.clear();
         self.oldest_completed.clear();
+        self.analytics = super::AnalyticsState::default();
         self.rolled_back.clear();
         self.pending_due.clear();
         self.parked.clear();
@@ -674,6 +678,8 @@ impl State {
         let statuses = std::mem::take(&mut resp.sync_status);
         for (uuid, status) in &statuses {
             let action = self.pending_actions.remove(uuid);
+            let accepted = matches!(status, SyncCommandResult::Ok(_));
+            super::analytics::settled(self, uuid, accepted);
             match status {
                 SyncCommandResult::Err(error) => {
                     let action = action.unwrap_or_else(|| "send a change".to_owned());
@@ -718,6 +724,7 @@ impl State {
     fn command_failed(&mut self, uuids: &[String], error: &ClientError) {
         let mut failures = Vec::new();
         for uuid in uuids {
+            super::analytics::settled(self, uuid, false);
             let action = self
                 .pending_actions
                 .remove(uuid)
@@ -966,6 +973,9 @@ impl State {
         query: CompletedQuery,
         result: Result<Vec<crate::todoist::model::Task>, ClientError>,
     ) {
+        if query.project_id.is_none() {
+            return super::analytics::history_loaded(self, query.window, result);
+        }
         match result {
             Ok(loaded) => {
                 let pid = query.project_id.unwrap_or_default();

@@ -241,6 +241,18 @@ pub fn messages_max_scroll(state: &State, viewport: Size) -> u16 {
     messages::max_scroll(state, body_area(state, viewport))
 }
 
+/// How many rows of the Analytics screen do not fit in a `viewport`-sized
+/// terminal, so scrolling stops at its last row.
+pub fn analytics_max_scroll(state: &State, viewport: Size) -> u16 {
+    analytics::max_scroll(state, body_area(state, viewport))
+}
+
+/// How many rows of the Analytics screen show at once in a
+/// `viewport`-sized terminal. Half-page moves use it.
+pub fn analytics_rows(state: &State, viewport: Size) -> u16 {
+    analytics::rows(body_area(state, viewport))
+}
+
 /// How many rows the settings overlay scrolls before its last row shows,
 /// on a terminal of `viewport`.
 pub fn settings_max_scroll(state: &State, viewport: Size) -> u16 {

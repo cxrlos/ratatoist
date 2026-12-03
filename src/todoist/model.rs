@@ -420,7 +420,8 @@ pub struct Goals {
     pub daily_goal: u32,
     #[serde(default)]
     pub weekly_goal: u32,
-    /// Days that do not count, 1 for Monday to 7 for Sunday.
+    /// Days that do not count: 1 for Monday to 6 for Saturday, and Sunday
+    /// as 0 (the v1 API's numbering) or 7 (the Sync API's).
     #[serde(default)]
     pub ignore_days: Vec<u8>,
     #[serde(default)]
