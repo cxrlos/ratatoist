@@ -80,6 +80,10 @@ _Avoid_: view, smart list, search
 What `f` narrows the task list on screen to: open, completed or all tasks, a due bucket (overdue, today, this week) or a priority. It exists only in ratatoist; a saved Filter is Todoist's.
 _Avoid_: filter on its own where a saved Filter could be meant, view, done (say completed)
 
+**Search**:
+What `/` opens: a query that finds the loaded tasks by content or description, with no request to Todoist. It exists only in ratatoist.
+_Avoid_: filter, find, query (a saved Filter's)
+
 **Workspace**:
 A Todoist team space whose projects belong to the team rather than to one user. Projects outside any workspace are the user's personal projects.
 _Avoid_: team, organization, org

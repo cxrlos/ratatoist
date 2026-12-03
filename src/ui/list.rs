@@ -189,6 +189,8 @@ pub fn visible_offset(focused_line: usize, inner: Rect) -> usize {
 pub struct Cells {
     layout: Layout,
     show_project: bool,
+    /// Whether a task with subtasks shows its fold rather than its check.
+    nests: bool,
 }
 
 impl Cells {
@@ -200,18 +202,8 @@ impl Cells {
 /// The columns of the rows of `rows`: the priority as wide as its widest
 /// glyph and name, the project as wide as the widest project name shown.
 pub fn row_cells(state: &State, rows: &[ListRow]) -> Cells {
-    let icons = state.icons();
-    let priority = Priority::ALL
-        .iter()
-        .map(|p| text::width(icons.priority(*p)) + 1 + text::width(p.label()))
-        .max()
-        .unwrap_or(0);
     let show_project = matches!(state.screen, Screen::Today | Screen::Upcoming);
-    let mut constraints = vec![
-        Constraint::Length(1),
-        Constraint::Fill(1),
-        Constraint::Length(u16::try_from(priority).unwrap_or(u16::MAX)),
-    ];
+    let mut constraints = flat_constraints(state);
     if show_project {
         let project = rows
             .iter()
@@ -227,7 +219,34 @@ pub fn row_cells(state: &State, rows: &[ListRow]) -> Cells {
     Cells {
         layout: Layout::horizontal(constraints).spacing(1),
         show_project,
+        nests: matches!(state.screen, Screen::Inbox | Screen::Projects),
     }
+}
+
+/// The columns of task rows shown apart from any list, as the search's:
+/// marker, content and priority, with every task's check.
+pub fn flat_cells(state: &State) -> Cells {
+    Cells {
+        layout: Layout::horizontal(flat_constraints(state)).spacing(1),
+        show_project: false,
+        nests: false,
+    }
+}
+
+/// The marker, the content and the priority as wide as its widest glyph
+/// and name.
+fn flat_constraints(state: &State) -> Vec<Constraint> {
+    let icons = state.icons();
+    let priority = Priority::ALL
+        .iter()
+        .map(|p| text::width(icons.priority(*p)) + 1 + text::width(p.label()))
+        .max()
+        .unwrap_or(0);
+    vec![
+        Constraint::Length(1),
+        Constraint::Fill(1),
+        Constraint::Length(u16::try_from(priority).unwrap_or(u16::MAX)),
+    ]
 }
 
 /// One task row: the marker, then the subtask indent, the check (or the
@@ -288,10 +307,11 @@ pub fn render_row(
     };
     text::draw(
         frame,
-        content_line(
+        nested_content_line(
             state,
             task,
             depth,
+            cells.nests,
             state.icons(),
             usize::from(content.width),
         ),
@@ -344,9 +364,22 @@ pub fn content_line(
     icons: &Icons,
     room: usize,
 ) -> Line<'static> {
+    let nests = matches!(state.screen, Screen::Inbox | Screen::Projects);
+    nested_content_line(state, task, depth, nests, icons, room)
+}
+
+/// [`content_line`] with a task that has subtasks showing its fold only
+/// when `nests`, and its check otherwise.
+fn nested_content_line(
+    state: &State,
+    task: &Task,
+    depth: usize,
+    nests: bool,
+    icons: &Icons,
+    room: usize,
+) -> Line<'static> {
     let theme = state.theme();
     let muted = style::muted(theme);
-    let nests = matches!(state.screen, Screen::Inbox | Screen::Projects);
     let lead = if nests && !task.checked && state.has_children(&task.id) {
         icons.fold(!state.is_collapsed(&task.id))
     } else {

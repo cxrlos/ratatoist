@@ -81,10 +81,11 @@ fn line_items(state: &State, rows: &[HintRow]) -> (HintRow, Vec<Item>) {
 }
 
 /// Whether typed keys go to a text field now: the open prompt's, the
-/// add-task form's active text field, or the palette's or a picker's query.
+/// add-task form's active text field, or the query of the palette, the
+/// search or a picker.
 fn takes_text(state: &State) -> bool {
     match state.top_modal() {
-        Some(Modal::Prompt(_) | Modal::Palette(_) | Modal::Picker(_)) => true,
+        Some(Modal::Prompt(_) | Modal::Palette(_) | Modal::Picker(_) | Modal::Search(_)) => true,
         Some(Modal::Form(form)) => form.editing(),
         _ => false,
     }

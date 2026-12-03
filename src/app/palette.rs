@@ -41,21 +41,56 @@ impl PaletteEntry<'_> {
     }
 }
 
+/// One query's fuzzy matcher: each word of the query must match fuzzily,
+/// ignoring case.
+pub(super) struct Fuzzy {
+    pattern: Pattern,
+    matcher: Matcher,
+    buffer: Vec<char>,
+}
+
+impl Fuzzy {
+    pub(super) fn new(query: &str) -> Self {
+        Self {
+            pattern: Pattern::new(
+                query,
+                CaseMatching::Ignore,
+                Normalization::Smart,
+                AtomKind::Fuzzy,
+            ),
+            matcher: Matcher::new(Config::DEFAULT),
+            buffer: Vec::new(),
+        }
+    }
+
+    /// How well `text` matches, higher is better; `None` when it does not.
+    pub(super) fn score(&mut self, text: &str) -> Option<u32> {
+        self.pattern
+            .score(Utf32Str::new(text, &mut self.buffer), &mut self.matcher)
+    }
+
+    /// Where in `text` the match starts, counted in characters (a grapheme
+    /// cluster counts once), or `None` when it does not match.
+    pub(super) fn first_match(&mut self, text: &str) -> Option<usize> {
+        let mut indices = Vec::new();
+        self.pattern.indices(
+            Utf32Str::new(text, &mut self.buffer),
+            &mut self.matcher,
+            &mut indices,
+        )?;
+        let first = indices.into_iter().min().unwrap_or(0);
+        usize::try_from(first).ok()
+    }
+}
+
 /// Every action that applies to the screen under the palette and can run
 /// now, every loaded open task and every project matching `query`, best
 /// first. Each word of the query must match fuzzily, ignoring case, in an
 /// action's description or id, a task's content or a project's name. Ties
 /// keep actions in registry order, then tasks, then projects.
 pub fn palette_matches<'a>(state: &'a State, query: &str) -> Vec<PaletteEntry<'a>> {
-    let pattern = Pattern::new(
-        query,
-        CaseMatching::Ignore,
-        Normalization::Smart,
-        AtomKind::Fuzzy,
-    );
-    let mut matcher = Matcher::new(Config::DEFAULT);
-    let mut buffer = Vec::new();
-    let mut score = |text: &str| pattern.score(Utf32Str::new(text, &mut buffer), &mut matcher);
+    let mut fuzzy = Fuzzy::new(query);
+    let mut score = |text: &str| fuzzy.score(text);
 
     // Overlay actions never match these contexts, so they are left out
     // before availability is asked: the availability of the palette's own
@@ -200,21 +235,25 @@ fn open_project(state: &mut State, index: usize) {
 }
 
 /// Focuses the task `id` in its project's list, unfolding the tasks above
-/// it so it shows.
-fn jump_to(state: &mut State, id: &str) {
-    let Some(task) = state.store.tasks.iter().find(|task| task.id == id) else {
+/// it so it shows. A completed task, found among the loaded ones, shows
+/// with the list filter on all tasks.
+pub(super) fn jump_to(state: &mut State, id: &str) {
+    let Some(task) = loaded_task(state, id) else {
         return;
     };
     let project_id = task.project_id.clone();
+    let completed = task.checked;
+    let mut parents: Vec<String> = Vec::new();
     let mut parent = task.parent_id.clone();
     while let Some(parent_id) = parent {
-        state.collapsed.remove(&parent_id);
-        parent = state
-            .store
-            .tasks
-            .iter()
-            .find(|task| task.id == parent_id)
-            .and_then(|task| task.parent_id.clone());
+        if parents.contains(&parent_id) {
+            break;
+        }
+        parent = loaded_task(state, &parent_id).and_then(|task| task.parent_id.clone());
+        parents.push(parent_id);
+    }
+    for parent_id in &parents {
+        state.collapsed.remove(parent_id);
     }
     let index = state
         .store
@@ -223,7 +262,22 @@ fn jump_to(state: &mut State, id: &str) {
         .position(|project| project.id == project_id)
         .unwrap_or(state.selected_project);
     open_project(state, index);
+    if completed {
+        state.list_filter = ListFilter::All;
+    }
     if let Some(row) = state.visible_tasks().iter().position(|task| task.id == id) {
         state.selected_task = row;
     }
+}
+
+/// The task `id` in the store or, failing that, among the loaded completed
+/// tasks.
+fn loaded_task<'a>(state: &'a State, id: &str) -> Option<&'a Task> {
+    state.store.tasks.by_id(id).or_else(|| {
+        state
+            .completed_cache
+            .values()
+            .flatten()
+            .find(|task| task.id == id)
+    })
 }

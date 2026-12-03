@@ -50,7 +50,7 @@ pub use quick_add::{QuickAdd, can_accept_completion};
 pub use release::ReleaseState;
 pub use reminders::can_edit_reminders;
 pub use reschedule::{can_postpone_overdue, can_reschedule};
-pub use search::{Search, can_toggle_completed};
+pub use search::{Excerpt, Search, SearchGroup, SearchHit, can_toggle_completed, search_results};
 pub use settings::can_edit_config;
 pub use state::{
     COUNTED_FILTERS, DEFAULT_IDLE_TIMEOUT_SECS, DEFAULT_WIDE_LAYOUT_COLUMNS, Indicator, ListFilter,

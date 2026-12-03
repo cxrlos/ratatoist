@@ -8,7 +8,8 @@
 use std::path::Path;
 
 use ratatoist::app::{
-    Confirm, Confirmed, Modal, Palette, Picker, PickerKind, Prompt, PromptField, Screen, TaskForm,
+    Confirm, Confirmed, Modal, Palette, Picker, PickerKind, Prompt, PromptField, Screen, Search,
+    TaskForm,
 };
 
 /// What shows each screen and overlay: its name, then the snapshot in
@@ -71,6 +72,11 @@ const SNAPSHOTS: &[(&str, &str, &str)] = &[
         "prompt__the_due_date_prompt_at_120x36",
         "prompt__the_due_date_prompt_at_80x24",
     ),
+    (
+        "Search",
+        "search__search_typing_the_at_120x36",
+        "search__search_typing_the_at_80x24",
+    ),
 ];
 
 fn screen_name(screen: Screen) -> &'static str {
@@ -127,6 +133,7 @@ fn every_modal() -> Vec<Modal> {
             subject: String::new(),
             error: None,
         }),
+        Modal::Search(Search::default()),
     ]
 }
 

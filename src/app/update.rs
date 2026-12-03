@@ -296,6 +296,16 @@ fn type_text(state: &mut State, key: Key) -> Option<Update> {
             effects: Vec::new(),
         });
     }
+    if let Some(Modal::Search(search)) = state.top_modal_mut() {
+        let redraw = edit_query(&mut search.query, edit);
+        if redraw {
+            search.selected = 0;
+        }
+        return Some(Update {
+            redraw,
+            effects: Vec::new(),
+        });
+    }
     let field = focused_field(state)?;
     let redraw = edit.apply(field);
     if redraw {
@@ -353,6 +363,15 @@ fn paste(state: &mut State, text: &str) -> Update {
         }
         palette.query.push_str(&line);
         palette.selected = 0;
+        return Update::redraw(Vec::new());
+    }
+    if let Some(Modal::Search(search)) = state.top_modal_mut() {
+        let line = text.replace(['\n', '\r'], " ");
+        if line.is_empty() {
+            return Update::default();
+        }
+        search.query.push_str(&line);
+        search.selected = 0;
         return Update::redraw(Vec::new());
     }
     match focused_field(state) {
@@ -583,6 +602,7 @@ impl State {
                 };
                 return palette::step(self, action);
             }
+            Some(Modal::Search(_)) => return search::step(self, step),
             _ => {}
         }
         if let Some(&Modal::Messages { scroll: before }) = self.top_modal() {
@@ -640,6 +660,7 @@ impl State {
             }
             Some(Modal::Form(_)) => self.accept_form(effects),
             Some(Modal::Confirm(_)) => confirm::confirm(self, effects),
+            Some(Modal::Search(_)) => search::accept(self),
             _ => false,
         }
     }
