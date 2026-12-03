@@ -84,7 +84,16 @@ pub struct Prompt {
 /// with its current text and the cursor at the end; a due date, a deadline
 /// and a reminder start empty. Returns whether a task was focused.
 pub fn open_prompt(state: &mut State, field: PromptField) -> bool {
-    let Some(task) = state.selected_task() else {
+    match state.selected_task() {
+        Some(task) => open_prompt_on(state, field, &task.id.clone()),
+        None => false,
+    }
+}
+
+/// Opens the prompt that writes `field` of the task `task_id`, as
+/// [`open_prompt`] does for the focused one; whether that task is there.
+pub(crate) fn open_prompt_on(state: &mut State, field: PromptField, task_id: &str) -> bool {
+    let Some(task) = state.store.tasks.by_id(task_id) else {
         return false;
     };
     let text = match field {

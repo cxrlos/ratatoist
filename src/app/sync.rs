@@ -669,6 +669,7 @@ impl State {
             self.apply_temp_id_mapping(&temp_id, &real_id);
         }
         self.apply_sync_delta(resp, effects);
+        super::reminders::relist(self);
         if let Some(tid) = refresh_comments_for {
             self.fetch_comments(tid, effects);
         }
@@ -693,6 +694,7 @@ impl State {
         for failure in failures {
             self.report(failure);
         }
+        super::reminders::relist(self);
     }
 
     /// Restores what the write with `uuid` changed, and marks its task or

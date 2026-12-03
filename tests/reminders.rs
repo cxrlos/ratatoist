@@ -355,6 +355,56 @@ fn the_answer_gives_the_added_reminder_its_real_id() {
 }
 
 #[test]
+fn a_reminder_being_added_shows_but_is_not_removable_until_its_id_comes() {
+    let mut app = demo();
+    let sent = add_reminder(&mut app, "t-cake", "30m");
+    let temp_id = sent[0].temp_id.clone().unwrap();
+    if picker(&app).is_none() {
+        send(&mut app, [key('r')]);
+    }
+
+    let listed = entries(&app);
+    assert_eq!(listed.len(), 3, "{listed:?}");
+    assert_eq!(listed[2], ("30 min before".to_owned(), Choice::Inert));
+    send(&mut app, [press(KeyCode::Down), press(KeyCode::Down)]);
+    assert!(commands(&send(&mut app, [press(KeyCode::Enter)])).is_empty());
+    assert_eq!(reminder_ids(&app, "t-cake"), ["r-cake", temp_id.as_str()]);
+
+    answer(
+        &mut app,
+        &sent[0].uuid,
+        json!("ok"),
+        json!({ temp_id: "r-new" }),
+    );
+
+    assert_eq!(entries(&app)[2].1, Choice::Reminder("r-new".to_owned()));
+}
+
+#[test]
+fn add_a_reminder_adds_to_the_task_the_list_opened_on_after_a_sync_moves_focus() {
+    let mut app = demo();
+    focus(&mut app, "t-cake");
+    send(&mut app, [key('r')]);
+    let mut cake = serde_json::to_value(app.state().store.tasks.by_id("t-cake").unwrap()).unwrap();
+    cake["checked"] = json!(true);
+    let delta: SyncResponse = serde_json::from_value(json!({
+        "sync_token": "remote",
+        "full_sync": false,
+        "items": [cake],
+    }))
+    .unwrap();
+    app.handle(Event::Synced(Ok(Box::new(delta)))).unwrap();
+    assert_ne!(
+        app.state().selected_task().map(|t| t.id.as_str()),
+        Some("t-cake")
+    );
+
+    send(&mut app, [press(KeyCode::Enter)]);
+
+    assert_eq!(prompt(&app).map(|p| p.task_id.as_str()), Some("t-cake"));
+}
+
+#[test]
 fn a_refused_reminder_is_taken_back_with_the_failed_mark() {
     let mut app = demo();
     let sent = add_reminder(&mut app, "t-cake", "30m");

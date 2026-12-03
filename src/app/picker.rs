@@ -213,6 +213,13 @@ impl Picker {
         )
     }
 
+    /// Puts `entries` in place of the list, keeping the query and the
+    /// selection's place.
+    pub(crate) fn relist(&mut self, entries: Vec<Entry>) {
+        self.selected = self.selected.min(entries.len().saturating_sub(1));
+        self.entries = entries;
+    }
+
     /// Whether `index` among all entries holds the value in force now.
     pub fn is_current(&self, index: usize) -> bool {
         self.current == Some(index)

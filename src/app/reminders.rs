@@ -1,14 +1,15 @@
 //! The focused task's reminders: listed, added and removed. The list is
 //! the one picker: `Add a reminder` first, then each time reminder, which
-//! Enter removes, and each location reminder, muted and read-only. Adding
-//! goes through the prompt.
+//! Enter removes, and each location reminder, muted and read-only, as is a
+//! time reminder still being added. Adding goes through the prompt.
 
 use jiff::civil::{Date, DateTime};
 
 use super::date_input::{digits, parse_date_time};
 use super::picker::{Choice, Entry, PickerKind, open_picker};
+use super::prompt::open_prompt_on;
 use super::sync::{OptimisticOp, new_uuid};
-use super::{Effect, PromptField, State, TextField, is_being_added, open_prompt};
+use super::{Effect, Modal, PromptField, State, TextField, is_being_added};
 use crate::todoist::model::{Due, Reminder, ReminderKind, Task};
 use crate::todoist::sync::SyncCommand;
 use crate::ui::dates;
@@ -80,14 +81,44 @@ pub(super) fn entries(state: &State) -> (String, Vec<Entry>) {
         let shown = match reminder.kind {
             ReminderKind::Location => Some(entry(&location(reminder), Choice::Inert)),
             ReminderKind::Relative | ReminderKind::Absolute => {
+                let choice = if being_added(state, &reminder.id) {
+                    Choice::Inert
+                } else {
+                    Choice::Reminder(reminder.id.clone())
+                };
                 dates::format_reminder(reminder, state.today, state.now.time_zone())
-                    .map(|label| entry(&label, Choice::Reminder(reminder.id.clone())))
+                    .map(|label| entry(&label, choice))
             }
             ReminderKind::Other => None,
         };
         entries.extend(shown);
     }
     (format!("Reminders of {}", task.content), entries)
+}
+
+/// Whether the reminder `id` is still under its temp id, its `reminder_add`
+/// unanswered: Todoist knows no id to remove it by yet.
+fn being_added(state: &State, id: &str) -> bool {
+    state
+        .temp_id_pending
+        .values()
+        .any(|op| matches!(op, OptimisticOp::ReminderAdded { temp_id } if temp_id == id))
+}
+
+/// Lists the reminders again in a reminders picker on top, after an answer
+/// that may have given a reminder its id or taken one back.
+pub(crate) fn relist(state: &mut State) {
+    let open = matches!(
+        state.top_modal(),
+        Some(Modal::Picker(picker)) if picker.kind == PickerKind::Reminders
+    );
+    if !open {
+        return;
+    }
+    let (_, entries) = entries(state);
+    if let Some(Modal::Picker(picker)) = state.modals.last_mut() {
+        picker.relist(entries);
+    }
 }
 
 /// A location reminder as `at Library (on enter)`.
@@ -109,7 +140,10 @@ fn entry(label: &str, value: Choice) -> Entry {
 /// Opens the prompt that adds a reminder to the task [`State::edit_task`]
 /// names, holding `0` already when the plan allows nothing else.
 pub(crate) fn open_add(state: &mut State) -> bool {
-    let opened = open_prompt(state, PromptField::Reminder);
+    let Some(task_id) = state.edit_task.clone() else {
+        return false;
+    };
+    let opened = open_prompt_on(state, PromptField::Reminder, &task_id);
     if opened && allowance(state) == Allowance::AtDueOnly {
         state.input = TextField::new("0".to_owned());
     }
@@ -245,8 +279,12 @@ fn has_due_time(task: &Task) -> bool {
 }
 
 /// Removes the reminder `reminder_id` at once and sends `reminder_delete`,
-/// then lists the task's reminders again; whether it was there.
+/// then lists the task's reminders again; whether it was there and known
+/// to Todoist.
 pub(crate) fn remove(state: &mut State, reminder_id: &str, effects: &mut Vec<Effect>) -> bool {
+    if being_added(state, reminder_id) {
+        return false;
+    }
     let Some(before) = state.store.reminders.remove(reminder_id) else {
         return false;
     };
