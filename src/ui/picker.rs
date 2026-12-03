@@ -4,7 +4,7 @@
 use ratatui::Frame;
 use ratatui::layout::{Margin, Rect};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Clear, Padding, Paragraph};
+use ratatui::widgets::{Padding, Paragraph};
 
 use super::{style, text};
 use crate::app::{Action, Choice, ListFilter, Picker, State};
@@ -163,7 +163,7 @@ fn render_with(
         .into_iter()
         .map(|line| text::fit_line(line, edge.saturating_sub(2)))
         .collect();
-    frame.render_widget(Clear, popup);
+    crate::ui::clear_popup(frame, popup);
     frame.render_widget(
         Paragraph::new(lines).block(block.padding(Padding::horizontal(1))),
         popup,

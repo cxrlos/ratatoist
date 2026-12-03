@@ -7,7 +7,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use insta::assert_snapshot;
 use jiff::Zoned;
 use jiff::tz::TimeZone;
-use ratatoist::app::{App, Event, ListFilter, Modal, Pane, Screen, Search, State};
+use ratatoist::app::{Action, App, Event, ListFilter, Modal, Pane, Screen, Search, State};
+use ratatoist::keys;
 use ratatoist::todoist::demo;
 use ratatoist::todoist::model::Task;
 use ratatoist::todoist::{CompletedQuery, CompletedWindow};
@@ -326,6 +327,26 @@ fn enter_with_nothing_matching_keeps_the_search_open() {
 
     assert!(search(&app).is_some());
     assert!(rows(&app).iter().any(|row| row == "Nothing matches."));
+}
+
+#[test]
+fn with_nothing_matching_enter_and_the_moves_are_unavailable() {
+    let mut app = demo_app(120, 36);
+    send(&mut app, [key('/')]);
+    let available = |app: &App<TestBackend>, action| {
+        keys::spec(action)
+            .unwrap()
+            .availability(app.state())
+            .can_run()
+    };
+    assert!(available(&app, Action::Accept));
+    assert!(available(&app, Action::ScrollDown));
+    assert!(!available(&app, Action::ScrollUp));
+
+    send(&mut app, typed("zzzzqqq"));
+
+    assert!(!available(&app, Action::Accept));
+    assert!(!available(&app, Action::ScrollDown));
 }
 
 #[test]

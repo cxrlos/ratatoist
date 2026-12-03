@@ -1296,6 +1296,7 @@ fn can_scroll_down(state: &State) -> bool {
             *scroll < ui::cheatsheet_max_scroll(state, state.screen_size())
         }
         Some(Modal::Palette(_)) => app::palette_can_step_down(state),
+        Some(Modal::Search(search)) => search.selected + 1 < search_hits(state, search),
         other => other.is_some(),
     }
 }
@@ -1304,6 +1305,7 @@ fn can_scroll_up(state: &State) -> bool {
     match state.top_modal() {
         Some(Modal::Cheatsheet { scroll }) => *scroll > 0,
         Some(Modal::Palette(palette)) => palette.selected > 0,
+        Some(Modal::Search(search)) => search.selected > 0,
         other => other.is_some(),
     }
 }
@@ -1311,6 +1313,7 @@ fn can_scroll_up(state: &State) -> bool {
 fn can_accept(state: &State) -> bool {
     match state.top_modal() {
         Some(Modal::Palette(_)) => app::palette_has_selection(state),
+        Some(Modal::Search(search)) => search_hits(state, search) > 0,
         other => matches!(
             other,
             Some(
@@ -1323,6 +1326,14 @@ fn can_accept(state: &State) -> bool {
             )
         ),
     }
+}
+
+/// How many results the open search shows.
+fn search_hits(state: &State, search: &app::Search) -> usize {
+    app::search_results(state, search)
+        .iter()
+        .map(|group| group.hits.len())
+        .sum()
 }
 
 /// Whether Esc has something to close or step back from: an overlay, the

@@ -27,7 +27,7 @@ pub mod which_key;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect, Size};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Paragraph};
+use ratatui::widgets::{Block, Clear, Paragraph};
 
 use crate::app::{Action, Modal, Pane, Screen, State};
 use crate::keys::{self, Context};
@@ -299,6 +299,25 @@ pub fn popup_block(state: &State) -> Block<'static> {
         .style(style::base(state.theme()))
 }
 
+/// Clears `popup` for a popup to draw on. A wide character that starts
+/// just left of it and spills into it is blanked too: left alone, the
+/// terminal would draw its second half over the popup's left border and
+/// skip the rest of that row.
+pub fn clear_popup(frame: &mut Frame, popup: Rect) {
+    frame.render_widget(Clear, popup);
+    let Some(left) = popup.x.checked_sub(1) else {
+        return;
+    };
+    let buffer = frame.buffer_mut();
+    for y in popup.top()..popup.bottom() {
+        if let Some(cell) = buffer.cell_mut(Position::new(left, y))
+            && text::width(cell.symbol()) > 1
+        {
+            cell.set_symbol(" ");
+        }
+    }
+}
+
 /// A `width` by `height` box centred in `area`, shrunk to fit.
 pub fn centered(area: Rect, width: u16, height: u16) -> Rect {
     let width = width.min(area.width);
@@ -339,6 +358,28 @@ mod tests {
 
     fn texts(lines: &[Line]) -> Vec<String> {
         lines.iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn clearing_a_popup_blanks_a_wide_character_straddling_its_left_edge() {
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(8, 1)).unwrap();
+        terminal
+            .draw(|frame| {
+                text::draw(frame, "a買b", frame.area());
+                clear_popup(frame, Rect::new(2, 0, 4, 1));
+                text::draw(frame, "|xy|", Rect::new(2, 0, 4, 1));
+            })
+            .unwrap();
+
+        let row: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(ratatui::buffer::Cell::symbol)
+            .collect();
+        assert_eq!(row, "a |xy|  ");
     }
 
     #[test]

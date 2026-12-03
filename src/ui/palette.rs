@@ -6,7 +6,7 @@ use ratatui::Frame;
 use ratatui::layout::{Margin, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Clear, Paragraph};
+use ratatui::widgets::{Block, Paragraph};
 
 use super::style;
 use crate::app::{self, Palette, PaletteEntry, State};
@@ -83,7 +83,7 @@ pub(super) fn finder(
         .title(title)
         .title_bottom(super::close_hint(state));
     let inner = block.inner(popup);
-    frame.render_widget(Clear, popup);
+    crate::ui::clear_popup(frame, popup);
     frame.render_widget(block, popup);
 
     let room = usize::from(inner.width);

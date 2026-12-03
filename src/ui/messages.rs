@@ -6,7 +6,7 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Clear, Paragraph};
+use ratatui::widgets::Paragraph;
 
 use super::{style, text};
 use crate::app::{Action, Failure, State};
@@ -26,7 +26,7 @@ pub fn render(state: &State, scroll: u16, frame: &mut Frame, body: Rect) {
     let block = super::popup_block(state)
         .title(" Messages ")
         .title_bottom(keys_hint(state));
-    frame.render_widget(Clear, popup);
+    crate::ui::clear_popup(frame, popup);
     frame.render_widget(
         Paragraph::new(lines).block(block).scroll((scroll, 0)),
         popup,

@@ -4,7 +4,7 @@
 use ratatui::Frame;
 use ratatui::layout::{Margin, Rect};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Clear, Padding, Paragraph};
+use ratatui::widgets::{Padding, Paragraph};
 
 use super::{style, text};
 use crate::app::{Action, Confirm, State};
@@ -48,7 +48,7 @@ pub fn render(state: &State, confirm: &Confirm, frame: &mut Frame, area: Rect) {
         .title(text::fit(&title, edge))
         .title_bottom(text::fit_line(bottom, edge))
         .padding(Padding::horizontal(1));
-    frame.render_widget(Clear, popup);
+    crate::ui::clear_popup(frame, popup);
     frame.render_widget(Paragraph::new(lines).block(block), popup);
 }
 
