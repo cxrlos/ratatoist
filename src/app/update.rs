@@ -449,7 +449,6 @@ pub fn perform(state: &mut State, action: Action) -> Update {
 impl State {
     /// Runs `action`; whether the screen changed.
     fn perform(&mut self, action: Action, effects: &mut Vec<Effect>) -> bool {
-        let action = quick_add::retarget(self, action);
         if quick_add::waits_for_id(self, action) {
             return false;
         }

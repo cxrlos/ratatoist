@@ -409,6 +409,23 @@ fn tab_inserts_the_escaped_name_and_a_space() {
 }
 
 #[test]
+fn tab_over_the_line_is_accept_completion_and_the_bar_shows_it() {
+    let mut app = demo();
+    send(&mut app, [key('a')]);
+    send(&mut app, typed("Tiles #kitch"));
+    let state = app.state();
+
+    let resolved = state.keymap.resolve(
+        &keys::active_contexts(state),
+        keys::active_overlay(state),
+        &[keys::Key::named(KeyCode::Tab)],
+    );
+
+    assert_eq!(resolved, keys::Resolution::Action(Action::AcceptCompletion));
+    assert!(screen_text_has(&app, "Tab insert"));
+}
+
+#[test]
 fn tab_in_the_middle_of_the_line_replaces_the_whole_token() {
     let mut app = demo();
     send(&mut app, [key('a')]);

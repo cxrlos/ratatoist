@@ -595,18 +595,6 @@ pub fn is_being_added(state: &State, task_id: &str) -> bool {
         .any(|op| matches!(op, OptimisticOp::TaskAdded { temp_id } if temp_id == task_id))
 }
 
-/// The action a key resolved to, as it applies over the quick-add line.
-/// Tab binds both `toggle-entry` (the multi-select picker) and
-/// `accept-completion` in the overlay context, and the keymap resolves a key
-/// to the first binding whatever the overlay, so over the line the toggle
-/// means the completion.
-pub(crate) fn retarget(state: &State, action: Action) -> Action {
-    match (action, state.top_modal()) {
-        (Action::ToggleEntry, Some(Modal::QuickAdd(_))) => Action::AcceptCompletion,
-        _ => action,
-    }
-}
-
 /// Whether `action` writes to the focused task while that task is still
 /// under its temp id: no id Todoist knows can name it until the answer.
 pub(crate) fn waits_for_id(state: &State, action: Action) -> bool {
