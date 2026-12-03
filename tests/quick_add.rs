@@ -9,7 +9,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use insta::assert_snapshot;
 use jiff::tz::TimeZone;
 use ratatoist::app::{
-    Action, App, Effect, Event, Modal, PaletteEntry, QuickAdd, State, completions, palette_matches,
+    Action, App, Editable, Effect, Event, Modal, PaletteEntry, QuickAdd, RescheduleTo, State,
+    completions, palette_matches,
 };
 use ratatoist::keys;
 use ratatoist::todoist::demo;
@@ -350,6 +351,46 @@ fn writes_to_a_temp_row_are_unavailable_until_its_answer() {
         Some("t-roses")
     );
     assert!(available(&app, Action::ToggleComplete));
+}
+
+#[test]
+fn every_edit_of_a_temp_row_is_muted_and_does_nothing() {
+    let mut app = demo();
+    on_project(&mut app, "Garden");
+    add(&mut app, "Prune roses tomorrow");
+    send(&mut app, [key('G')]);
+    assert_eq!(
+        app.state().selected_task().map(|t| t.content.as_str()),
+        Some("Prune roses tomorrow")
+    );
+
+    let edits = [
+        Action::ToggleComplete,
+        Action::Comment,
+        Action::Edit(Editable::Content),
+        Action::Edit(Editable::Description),
+        Action::Edit(Editable::DueDate),
+        Action::Edit(Editable::Priority),
+        Action::Edit(Editable::Labels),
+        Action::Edit(Editable::Deadline),
+        Action::MoveTask,
+        Action::EditReminders,
+        Action::Reschedule(RescheduleTo::Today),
+        Action::Reschedule(RescheduleTo::Tomorrow),
+        Action::Reschedule(RescheduleTo::NextWeek),
+        Action::Reschedule(RescheduleTo::NoDate),
+    ];
+    for action in edits {
+        assert!(!available(&app, action), "{action:?}");
+        let mut state = app.state().clone();
+        let update = ratatoist::app::perform(&mut state, action);
+        assert!(
+            update.effects.is_empty(),
+            "{action:?}: {:?}",
+            update.effects
+        );
+        assert!(state.top_modal().is_none(), "{action:?}");
+    }
 }
 
 #[test]

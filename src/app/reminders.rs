@@ -8,7 +8,7 @@ use jiff::civil::{Date, DateTime};
 use super::date_input::{digits, parse_date_time};
 use super::picker::{Choice, Entry, PickerKind, open_picker};
 use super::sync::{OptimisticOp, new_uuid};
-use super::{Effect, PromptField, State, TextField, open_prompt};
+use super::{Effect, PromptField, State, TextField, is_being_added, open_prompt};
 use crate::todoist::model::{Due, Reminder, ReminderKind, Task};
 use crate::todoist::sync::SyncCommand;
 use crate::ui::dates;
@@ -40,11 +40,14 @@ fn allowance(state: &State) -> Allowance {
     }
 }
 
-/// Whether the focused task's reminders can be opened: there is one, and
-/// the plan allows reminders. Without them the overlay still opens, muted,
-/// to say why.
+/// Whether the focused task's reminders can be opened: there is one, not
+/// still waiting for its id from a quick add, and the plan allows
+/// reminders. Without them the overlay still opens, muted, to say why.
 pub fn can_edit_reminders(state: &State) -> bool {
-    state.selected_task().is_some() && allowance(state) != Allowance::Nothing
+    state
+        .selected_task()
+        .is_some_and(|task| !is_being_added(state, &task.id))
+        && allowance(state) != Allowance::Nothing
 }
 
 /// Opens the reminders of the focused task; whether the screen changed.

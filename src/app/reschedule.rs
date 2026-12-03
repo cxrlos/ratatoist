@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 
 use super::sync::{OptimisticOp, new_uuid};
 use super::view::is_open;
-use super::{Effect, RescheduleTo, State};
+use super::{Effect, RescheduleTo, State, is_being_added};
 use crate::todoist::model::{Due, Task};
 use crate::todoist::sync::SyncCommand;
 use crate::ui::dates::DueBucket;
@@ -16,9 +16,12 @@ use crate::ui::dates::DueBucket;
 /// The most commands one flush carries, as the Sync API allows.
 const MAX_COMMANDS_PER_FLUSH: usize = 100;
 
-/// Whether the focused task can be rescheduled now.
+/// Whether the focused task can be rescheduled now: it is open, and not
+/// still waiting for its id from a quick add.
 pub fn can_reschedule(state: &State) -> bool {
-    state.selected_task().is_some_and(is_open)
+    state
+        .selected_task()
+        .is_some_and(|task| is_open(task) && !is_being_added(state, &task.id))
 }
 
 /// Moves the focused task's due date to `to`, keeping the focus on it
