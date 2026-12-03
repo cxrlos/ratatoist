@@ -793,50 +793,6 @@ async fn a_due_edit_the_demo_cannot_read_leaves_the_date_alone() {
 }
 
 #[tokio::test]
-async fn an_added_task_keeps_its_due_date() {
-    let client = demo::client(&now());
-
-    send(
-        &client,
-        "item_add",
-        json!({ "content": "Feed the parrot", "project_id": "p-inbox", "due_string": "tomorrow" }),
-    )
-    .await;
-
-    let items = full_sync(&client).await;
-    let added = items
-        .iter()
-        .find(|t| t.content == "Feed the parrot")
-        .unwrap();
-    assert_eq!(due_date(added), Some(day(1).as_str()));
-}
-
-#[tokio::test]
-async fn an_added_task_goes_after_the_tasks_already_in_its_project() {
-    let client = demo::client(&now());
-
-    send(
-        &client,
-        "item_add",
-        json!({ "content": "Feed the parrot", "project_id": "p-inbox" }),
-    )
-    .await;
-
-    let items = full_sync(&client).await;
-    let added = items
-        .iter()
-        .find(|t| t.content == "Feed the parrot")
-        .unwrap();
-    let last = items
-        .iter()
-        .filter(|t| t.project_id == "p-inbox" && t.id != added.id)
-        .map(|t| t.child_order)
-        .max()
-        .unwrap();
-    assert!(added.child_order > last);
-}
-
-#[tokio::test]
 async fn a_labels_edit_replaces_the_task_s_labels() {
     let client = demo::client(&now());
 

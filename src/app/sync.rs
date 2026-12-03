@@ -1,16 +1,16 @@
 //! Merging sync responses into [`State`], and optimistic writes with their
 //! rollback.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use tracing::{error, info};
 
+use super::Effect;
 use super::failure::{ErrorKind, Failure, LoadError};
 use super::state::{Pane, State, SyncHealth};
 use super::store::{Store, Table};
 use super::undo::UndoEntry;
 use super::view::{cycles, parents};
-use super::{Effect, Modal};
 use crate::todoist::model::{Folder, Project, Reminder, Task, UserInfo};
 use crate::todoist::sync::{SyncCommand, SyncCommandResult, SyncRequest, SyncResponse};
 use crate::todoist::{ClientError, CompletedQuery};
@@ -736,10 +736,6 @@ impl State {
     /// from the task or project as it was before `op` changed it.
     fn describe(&self, command: &SyncCommand, op: Option<&OptimisticOp>) -> String {
         let quoted = |name: &str| format!("\"{name}\"");
-        if command.r#type == "item_add" {
-            let content = command.args["content"].as_str().unwrap_or_default();
-            return format!("add {}", quoted(content));
-        }
         if command.r#type == "project_update" {
             let name = match op {
                 Some(OptimisticOp::ProjectUpdated { before, .. }) => Some(before.name.clone()),
@@ -783,70 +779,10 @@ impl State {
         }
     }
 
-    /// Gives the task or comment under `temp_id` its real id; a task a sync
-    /// already brought under that id replaces the optimistic one. Whatever
-    /// still names the task by its temp id follows: the prompt or picker
-    /// editing it, the writes to it still in flight with their snapshots,
-    /// and its typed due date, failed mark, parked state and comments.
+    /// Gives the comment or reminder under `temp_id` its real id: only
+    /// `note_add` and `reminder_add` create one under a temp id (quick add
+    /// is settled by its own answer).
     fn apply_temp_id_mapping(&mut self, temp_id: &str, real_id: &str) {
-        let tasks = &mut self.store.tasks;
-        if tasks.by_id(real_id).is_some() {
-            tasks.retain(|task| task.id != temp_id);
-        } else {
-            tasks.rekey(temp_id, real_id, |task, id| task.id = id.to_owned());
-        }
-        let rename = |id: &mut String| {
-            if id == temp_id {
-                real_id.clone_into(id);
-            }
-        };
-        if let Some(id) = &mut self.edit_task {
-            rename(id);
-        }
-        for modal in &mut self.modals {
-            if let Modal::Prompt(prompt) = modal {
-                rename(&mut prompt.task_id);
-            }
-        }
-        for op in self.temp_id_pending.values_mut() {
-            match op {
-                OptimisticOp::TaskUpdated { task_id, before } => {
-                    rename(task_id);
-                    rename(&mut before.id);
-                }
-                OptimisticOp::TasksMoved { task_id, before } => {
-                    rename(task_id);
-                    for task in before {
-                        rename(&mut task.id);
-                        if let Some(parent) = &mut task.parent_id {
-                            rename(parent);
-                        }
-                    }
-                }
-                OptimisticOp::CommentAdded { task_id, .. } => rename(task_id),
-                OptimisticOp::ReminderDeleted { before } => rename(&mut before.item_id),
-                OptimisticOp::TaskAdded { .. }
-                | OptimisticOp::ProjectUpdated { .. }
-                | OptimisticOp::ReminderAdded { .. } => {}
-            }
-        }
-        self.map_reminder_ids(temp_id, real_id);
-        rekey(&mut self.pending_due, temp_id, real_id);
-        rekey(&mut self.rolled_back, temp_id, real_id);
-        rekey(&mut self.store.comments_by_task, temp_id, real_id);
-        for c in &mut self.comments {
-            if c.id == temp_id {
-                c.id = real_id.to_string();
-            }
-            if c.item_id.as_deref() == Some(temp_id) {
-                c.item_id = Some(real_id.to_string());
-            }
-        }
-    }
-
-    /// Gives the reminder under `temp_id` its real id, as for a task, and
-    /// moves the reminders of a task added under `temp_id` to its real id.
-    fn map_reminder_ids(&mut self, temp_id: &str, real_id: &str) {
         let reminders = &mut self.store.reminders;
         if reminders.by_id(temp_id).is_some() {
             if reminders.by_id(real_id).is_some() {
@@ -857,14 +793,9 @@ impl State {
                 });
             }
         }
-        let on_task: Vec<String> = reminders
-            .iter()
-            .filter(|reminder| reminder.item_id == temp_id)
-            .map(|reminder| reminder.id.clone())
-            .collect();
-        for id in on_task {
-            if let Some(reminder) = reminders.by_id_mut(&id) {
-                real_id.clone_into(&mut reminder.item_id);
+        for c in &mut self.comments {
+            if c.id == temp_id {
+                c.id = real_id.to_string();
             }
         }
     }
@@ -1089,12 +1020,6 @@ impl State {
 }
 
 /// Moves the entry under `from` to `to`.
-fn rekey<V>(map: &mut HashMap<String, V>, from: &str, to: &str) {
-    if let Some(value) = map.remove(from) {
-        map.insert(to.to_owned(), value);
-    }
-}
-
 /// The task `command` writes to, if it names one.
 fn command_task(command: &SyncCommand) -> Option<&str> {
     let args = &command.args;

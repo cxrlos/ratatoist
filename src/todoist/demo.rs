@@ -231,36 +231,6 @@ impl Store {
         let args = &command.args;
         let id = args["id"].as_str().unwrap_or_default().to_owned();
         match command.r#type.as_str() {
-            "item_add" => {
-                let real_id = self.new_id();
-                let mut item = Item::new(
-                    &real_id,
-                    args["project_id"].as_str().unwrap_or(INBOX),
-                    args["content"].as_str().unwrap_or_default(),
-                )
-                .0;
-                for field in [
-                    "priority",
-                    "description",
-                    "section_id",
-                    "parent_id",
-                    "labels",
-                ] {
-                    if !args[field].is_null() {
-                        item[field] = args[field].clone();
-                    }
-                }
-                if let Some(due) = args["due_string"].as_str().and_then(|s| due(s, self.today)) {
-                    item["due"] = due;
-                }
-                let items = self.list("items");
-                // Seeded orders are unique across the account, so one past
-                // the highest puts the new task last wherever it lands.
-                let last = items.iter().filter_map(|i| i["child_order"].as_i64()).max();
-                item["child_order"] = json!(last.map_or(0, |order| order + 1));
-                items.push(item);
-                command.temp_id.clone().map(|temp| (temp, real_id))
-            }
             "item_complete" => {
                 if !self.advance(&id) {
                     self.close(&id);
