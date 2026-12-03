@@ -229,6 +229,12 @@ pub fn messages_max_scroll(state: &State, viewport: Size) -> u16 {
     messages::max_scroll(state, body_area(state, viewport))
 }
 
+/// How many rows the settings overlay scrolls before its last row shows,
+/// on a terminal of `viewport`.
+pub fn settings_max_scroll(state: &State, viewport: Size) -> u16 {
+    settings::max_scroll(state, body_area(state, viewport))
+}
+
 /// The notice under the body, cut into rows of `width` cells: the newest
 /// failure in the error style until the next key, or else the plain notice,
 /// muted.

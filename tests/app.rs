@@ -953,13 +953,13 @@ fn choosing_a_theme_saves_only_the_theme() {
 }
 
 #[test]
-fn there_is_no_settings_pane_and_nothing_saves_settings() {
+fn the_settings_overlay_only_shows_and_saves_nothing() {
     let mut app = app();
 
     let effects = send(&mut app, [key(','), key('j'), press(KeyCode::Enter)]);
 
-    assert!(!shows(&app, "Settings"));
-    assert!(effects.iter().all(|effect| !matches!(effect, Effect::Quit)));
+    assert!(shows(&app, "Settings"));
+    assert!(effects.is_empty());
     assert_eq!(app.state().theme_idx, 0);
 }
 

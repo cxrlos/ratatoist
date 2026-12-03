@@ -75,6 +75,14 @@ pub struct Config {
     pub user_themes: Vec<Theme>,
     /// One line per problem found while loading, for the user to read.
     pub warnings: Vec<String>,
+    /// The keys the file sets that are in force, as `ui.icons`.
+    pub set: Vec<String>,
+    /// The sections a problem reset to their defaults, as `ui`, in the
+    /// order found; a bad binding names `keys`.
+    pub defaulted: Vec<String>,
+    /// The line of each table header and the section it opens, in file
+    /// order, so a warning can be placed under its section.
+    pub tables: Vec<(usize, String)>,
     /// The folder this config was read from, where the picked theme is
     /// kept and the old settings are found.
     pub dir: PathBuf,
@@ -212,6 +220,8 @@ pub fn parse(text: &str, user_themes: &[Theme]) -> Config {
     let mut reader = Reader {
         text,
         warnings: Vec::new(),
+        set: Vec::new(),
+        defaulted: Vec::new(),
     };
     let (document, syntax_errors) = DeTable::parse_recoverable(text);
     let headers = headers(text);
@@ -228,9 +238,13 @@ pub fn parse(text: &str, user_themes: &[Theme]) -> Config {
         let fallback = match table.as_deref() {
             None => {
                 whole_file_broken = true;
+                SECTIONS.iter().for_each(|name| reader.defaulted(name));
                 "; using the default config".to_owned()
             }
-            Some(name) if SECTIONS.contains(&name) => format!("; [{name}] uses its defaults"),
+            Some(name) if SECTIONS.contains(&name) => {
+                reader.defaulted(name);
+                format!("; [{name}] uses its defaults")
+            }
             Some(_) => String::new(),
         };
         reader.warn(offset, format!("{}{fallback}", error.message().trim_end()));
@@ -256,6 +270,10 @@ pub fn parse(text: &str, user_themes: &[Theme]) -> Config {
                     let section = reader.section("theme", value, read_theme);
                     if let Some((wanted, offset)) = section.name {
                         config.theme = reader.theme(&wanted, offset, user_themes);
+                        if config.theme.is_none() {
+                            reader.set.retain(|key| key != "theme.name");
+                            reader.defaulted("theme");
+                        }
                     }
                 }
                 "sync" => {
@@ -283,7 +301,19 @@ pub fn parse(text: &str, user_themes: &[Theme]) -> Config {
     let mut warnings = reader.warnings;
     warnings.sort_by_key(|(offset, _)| *offset);
     config.warnings = warnings.into_iter().map(|(_, warning)| warning).collect();
+    config.set = reader.set;
+    config.defaulted = reader.defaulted;
+    config.tables = headers
+        .into_iter()
+        .map(|(offset, name)| (line_of(text, offset), name))
+        .collect();
     config
+}
+
+/// The line, counting from 1, that byte `offset` of `text` is on.
+fn line_of(text: &str, offset: usize) -> usize {
+    let before = text.get(..offset).unwrap_or(text);
+    before.matches('\n').count() + 1
 }
 
 /// The top-level tables ratatoist reads.
@@ -438,6 +468,10 @@ struct Reader<'a> {
     text: &'a str,
     /// Each warning with the byte offset it points at, for sorting.
     warnings: Vec<(usize, String)>,
+    /// The keys read with a good value, as `ui.icons`.
+    set: Vec<String>,
+    /// The sections reset to their defaults.
+    defaulted: Vec<String>,
 }
 
 impl Reader<'_> {
@@ -455,14 +489,16 @@ impl Reader<'_> {
                 value,
                 format!("`{name}` must be a table, as in `[{name}]`; [{name}] uses its defaults"),
             );
+            self.defaulted(name);
             return T::default();
         };
         let mut section = T::default();
         let mut broken = false;
+        let mut set = Vec::new();
         for (key, value) in entries {
             let key_str: &str = key.get_ref();
             match read(&mut section, key_str, value) {
-                Some(Ok(())) => {}
+                Some(Ok(())) => set.push(format!("{name}.{key_str}")),
                 Some(Err(message)) => {
                     self.warn_at(value, format!("{message}; [{name}] uses its defaults"));
                     broken = true;
@@ -475,7 +511,20 @@ impl Reader<'_> {
                 }
             }
         }
-        if broken { T::default() } else { section }
+        if broken {
+            self.defaulted(name);
+            T::default()
+        } else {
+            self.set.append(&mut set);
+            section
+        }
+    }
+
+    /// Notes that section `name` fell back to its defaults.
+    fn defaulted(&mut self, name: &str) {
+        if !self.defaulted.iter().any(|known| known == name) {
+            self.defaulted.push(name.to_owned());
+        }
     }
 
     /// The name of the theme `wanted` names, set at byte `offset`: a
@@ -509,6 +558,7 @@ impl Reader<'_> {
                 keys,
                 "`keys` must be a table, as in `[keys]`; [keys] uses the default keys".to_owned(),
             );
+            self.defaulted("keys");
             return Keys::default();
         };
         let mut read = Keys::default();
@@ -517,7 +567,10 @@ impl Reader<'_> {
             let name_str: &str = name.get_ref();
             if name_str == "preset" {
                 match value.get_ref().as_str().and_then(Preset::from_name) {
-                    Some(preset) => read.preset = preset,
+                    Some(preset) => {
+                        read.preset = preset;
+                        self.set.push("keys.preset".to_owned());
+                    }
                     None => {
                         self.warn_at(
                             value,
@@ -550,6 +603,7 @@ impl Reader<'_> {
             if self.warnings.len() == before {
                 read.overrides.extend(found);
             } else {
+                self.defaulted("keys");
                 for (_, warning) in &mut self.warnings[before..] {
                     warning.push_str(&format!(
                         "; [keys.{}] uses the default keys",
@@ -558,7 +612,13 @@ impl Reader<'_> {
                 }
             }
         }
-        if broken { Keys::default() } else { read }
+        if broken {
+            self.set.retain(|key| key != "keys.preset");
+            self.defaulted("keys");
+            Keys::default()
+        } else {
+            read
+        }
     }
 
     /// The overrides in one `[keys.CONTEXT]` table.

@@ -64,6 +64,10 @@ pub enum Event {
         writing: Writing,
         result: Result<String, String>,
     },
+    /// The answer to [`super::Effect::EditConfig`]: `config.toml` read
+    /// again, `None` when the editor left it unchanged, or why it could not
+    /// be opened or read.
+    ConfigEdited(Result<Option<Box<crate::config::Config>>, String>),
     /// SIGINT, SIGTERM or SIGHUP: quit through the normal path.
     Shutdown,
 }

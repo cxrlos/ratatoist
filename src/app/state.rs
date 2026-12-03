@@ -10,6 +10,7 @@ use super::failure::{ErrorLog, Failure, LoadError};
 use super::live::LiveLink;
 use super::modal::Modal;
 use super::release::ReleaseState;
+use super::settings::Settings;
 use super::store::{Stamped, Store};
 use super::sync::OptimisticOp;
 use super::text_field::TextField;
@@ -173,6 +174,9 @@ pub struct State {
     /// The tasks and projects last found in a parent cycle, so each cycle
     /// is logged once.
     pub(crate) reported_cycles: HashSet<String>,
+    /// The config read and where to edit it, for the settings overlay and
+    /// the live reload.
+    pub settings: Settings,
 }
 
 impl State {
@@ -240,6 +244,7 @@ impl State {
             parked: HashMap::new(),
             lists: RefCell::new(None),
             reported_cycles: HashSet::new(),
+            settings: Settings::default(),
         }
     }
 

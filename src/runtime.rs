@@ -21,12 +21,15 @@ use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 use tracing::{info, warn};
 
-use crate::app::{App, DEFAULT_IDLE_TIMEOUT_SECS, Effect, Event, State, Writing, command_request};
+use anyhow::Context;
+
+use crate::app::{
+    App, Effect, Event, OldSettings, State, Writing, apply_settings, command_request,
+};
 use crate::browser;
 use crate::cache::{self, Cache};
 use crate::config::Config;
 use crate::config_write;
-use crate::keys::Keymap;
 use crate::release::{Record, ReleaseCache, ReleaseCheck};
 use crate::terminal;
 use crate::todoist::TodoistClient;
@@ -83,7 +86,9 @@ pub fn initial_state(config: &Config, config_dir: Option<&Path>) -> State {
 /// [`initial_state`] with `no_color` given instead of read.
 fn initial_state_read(config: &Config, config_dir: Option<&Path>, no_color: bool) -> State {
     let ui = config_dir.map(UiSettings::load).unwrap_or_default();
-    initial_state_from(config, &ui, "*".to_owned(), clock(), no_color)
+    let mut state = initial_state_from(config, &ui, "*".to_owned(), clock(), no_color);
+    state.settings.dir = config_dir.map(Path::to_owned);
+    state
 }
 
 /// Paints `state` from the cache in `cache_dir`, so the first sync asks only
@@ -111,35 +116,31 @@ pub fn initial_state_from(
     no_color: bool,
 ) -> State {
     let mut state = State::new(now);
-    state.keymap = Keymap::new(config.keys.preset, &config.keys.overrides);
     state.sync_token = sync_token;
-    state.icon_set = config.icons;
-    if let Some(columns) = config.wide_layout_columns {
-        state.wide_layout_columns = columns;
-    }
+    state.settings.config = config.clone();
+    state.settings.old = OldSettings {
+        theme: ui.theme.clone(),
+        idle_timeout_secs: ui.idle_timeout(),
+    };
+    apply_settings(&mut state);
     if let Some(days) = config.upcoming_days {
         state.upcoming_days = days;
     }
-    state.themes.extend(config.user_themes.iter().cloned());
     let mut lines = Vec::new();
-    if let Some(name) = config.theme.as_deref() {
-        state.select_theme_named(name);
-    } else if let Some(name) = ui.theme.as_deref()
-        && state.select_theme_named(name)
+    if config.theme.is_none()
+        && let Some(name) = ui.theme.as_deref()
+        && theme::slug(name) == theme::slug(&state.theme().name)
     {
         lines.push(format!(
             "[theme] name = \"{}\"",
             theme::slug(&state.theme().name)
         ));
     }
-    state.idle_timeout_secs = match (config.idle_timeout, ui.idle_timeout()) {
-        (Some(timeout), _) => timeout.as_secs(),
-        (None, Some(secs)) => {
-            lines.push(format!("[sync] idle-timeout = {secs}"));
-            secs
-        }
-        (None, None) => DEFAULT_IDLE_TIMEOUT_SECS,
-    };
+    if config.idle_timeout.is_none()
+        && let Some(secs) = ui.idle_timeout()
+    {
+        lines.push(format!("[sync] idle-timeout = {secs}"));
+    }
     if !lines.is_empty() {
         state.notice = Some(format!(
             "{UI_SETTINGS} is read until config.toml sets these; to keep them, add to config.toml: {}",
@@ -283,6 +284,9 @@ where
                         let dir = outside.editing_dir();
                         next.push_back(hand_to_editor(app, editor, &dir, writing, &text)?);
                     }
+                    Effect::EditConfig { dir } => {
+                        next.push_back(edit_config(app, editor, &dir)?);
+                    }
                     effect => {
                         if outside.execute(app.state(), effect).is_break() {
                             return Ok(());
@@ -309,6 +313,8 @@ trait Editor {
     /// Runs the editor on a new file holding `text` in `dir` until it exits,
     /// and returns what it saved.
     fn edit(&mut self, text: &str, dir: &Path) -> anyhow::Result<String>;
+    /// Runs the editor on the file at `path` until it exits.
+    fn edit_file(&mut self, path: &Path) -> anyhow::Result<()>;
 }
 
 /// `$EDITOR` in the real terminal.
@@ -318,6 +324,91 @@ impl Editor for System {
     fn edit(&mut self, text: &str, dir: &Path) -> anyhow::Result<String> {
         terminal::edit(text, dir)
     }
+
+    fn edit_file(&mut self, path: &Path) -> anyhow::Result<()> {
+        terminal::edit_file(path)
+    }
+}
+
+/// What a `config.toml` ratatoist creates for the editor says: comments
+/// only, so creating it changes no setting.
+pub const CONFIG_HEADER: &str = "\
+# ratatoist settings. Every key, its values and its default:
+# https://github.com/cxrlos/ratatoist/blob/main/docs/config.md
+#
+# Saving applies the theme, icons, keys, wide-layout columns and idle
+# timeout at once; [updates] takes effect at the next start. A key with a
+# problem is reported in the settings (,) and its section keeps what was
+# in force.
+#
+# [ui]
+# icons = \"unicode\"          # or \"nerd\", for a patched Nerd Font
+# wide-layout-columns = 120  # from this width on, the detail shows beside the list
+#
+# [theme]
+# name = \"nord\"              # a built-in, or the name inside a themes/*.json file
+#
+# [keys]
+# preset = \"vim\"             # or \"standard\"
+#
+# [keys.global]
+# quit = \"Q\"
+#
+# [sync]
+# idle-timeout = 300         # seconds without a key press before the session is idle
+#
+# [updates]
+# check = true               # ask GitHub once a day for a newer release
+";
+
+/// Opens `config.toml` in `dir` in the editor, then draws the whole screen
+/// again and returns the event that answers it, as [`hand_to_editor`]
+/// does.
+fn edit_config<B>(app: &mut App<B>, editor: &mut impl Editor, dir: &Path) -> anyhow::Result<Event>
+where
+    B: Backend,
+    B::Error: Send + Sync + 'static,
+{
+    info!("handing the terminal to the editor for config.toml");
+    let result = open_config(editor, dir).map_err(|error| format!("{error:#}"));
+    if let Err(error) = &result {
+        warn!("editing config.toml failed: {error}");
+    }
+    app.redraw_all()?;
+    Ok(Event::ConfigEdited(result))
+}
+
+/// Runs the editor on `config.toml` in `dir`, first creating it holding
+/// [`CONFIG_HEADER`] with mode 0600 when there is none, and reads the
+/// config again when the file changed; `None` when it did not.
+fn open_config(editor: &mut impl Editor, dir: &Path) -> anyhow::Result<Option<Box<Config>>> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let path = dir.join(crate::config::FILE);
+    std::fs::create_dir_all(dir).with_context(|| format!("could not create {}", dir.display()))?;
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)
+    {
+        Ok(mut file) => file
+            .write_all(CONFIG_HEADER.as_bytes())
+            .with_context(|| format!("could not write {}", path.display()))?,
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(error) => {
+            return Err(error).with_context(|| format!("could not create {}", path.display()));
+        }
+    }
+    let read =
+        || std::fs::read(&path).with_context(|| format!("could not read {}", path.display()));
+    let before = read()?;
+    editor.edit_file(&path)?;
+    if read()? == before {
+        return Ok(None);
+    }
+    Ok(Some(Box::new(crate::config::load_from(dir, None))))
 }
 
 /// Runs the editor for `writing` on `text`, then draws the whole screen,
@@ -604,7 +695,7 @@ impl<C: TodoistClient> Outside<'_, C> {
                 }
             }
             // `drive` runs the editor itself: it needs the app to redraw.
-            Effect::OpenEditor { .. } => {}
+            Effect::OpenEditor { .. } | Effect::EditConfig { .. } => {}
         }
         ControlFlow::Continue(())
     }
@@ -823,7 +914,10 @@ mod tests {
         let state = start(&config, &UiSettings::default());
 
         assert_eq!(state.theme().name, "Mine");
-        assert_eq!(state.idle_timeout_secs, DEFAULT_IDLE_TIMEOUT_SECS);
+        assert_eq!(
+            state.idle_timeout_secs,
+            crate::app::DEFAULT_IDLE_TIMEOUT_SECS
+        );
     }
 
     #[test]
@@ -1431,6 +1525,18 @@ mod tests {
             self.opened.push((text.to_owned(), dir.to_owned()));
             self.saves.clone().map_err(|error| anyhow::anyhow!(error))
         }
+
+        /// Records the file as it found it, then overwrites it with what it
+        /// saves, unless that is empty, which leaves it as it was.
+        fn edit_file(&mut self, path: &Path) -> anyhow::Result<()> {
+            let found = std::fs::read_to_string(path)?;
+            self.opened.push((found, path.to_owned()));
+            let saves = self.saves.clone().map_err(|error| anyhow::anyhow!(error))?;
+            if !saves.is_empty() {
+                std::fs::write(path, saves)?;
+            }
+            Ok(())
+        }
     }
 
     /// Drives the app on the fixture account with `editor`, pressing `keys`
@@ -1441,6 +1547,16 @@ mod tests {
         files: Option<Files>,
     ) -> (App<TestBackend>, FakeClient) {
         let state = start(&Config::default(), &UiSettings::default());
+        drive_from(state, keys, editor, files).await
+    }
+
+    /// [`drive_with_editor`] from `state`.
+    async fn drive_from(
+        state: State,
+        keys: &str,
+        editor: &mut FakeEditor,
+        files: Option<Files>,
+    ) -> (App<TestBackend>, FakeClient) {
         let mut app = App::new(TestBackend::new(80, 24), state).unwrap();
         let client = account();
         let writer = Writer::start(|_| {});
@@ -1540,5 +1656,139 @@ mod tests {
         assert_eq!(editor.opened.len(), 1);
         assert!(client.commands().is_empty());
         assert_eq!(app.state().failures.len(), 1);
+    }
+
+    /// The state `main` builds for a real account whose config folder is
+    /// `dir`, holding `config_toml` when given.
+    fn configured(dir: &Path, config_toml: Option<&str>) -> State {
+        std::fs::create_dir_all(dir).unwrap();
+        if let Some(text) = config_toml {
+            std::fs::write(dir.join("config.toml"), text).unwrap();
+        }
+        initial_state_read(&crate::config::load_from(dir, None), Some(dir), false)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_saved_config_toml_applies_its_theme_icons_and_keys_at_once() {
+        let files = files("config-live");
+        let state = configured(&files.config, Some("[ui]\nicons = \"unicode\"\n"));
+        let mut editor = FakeEditor::saving(Ok(
+            "[ui]\nicons = \"nerd\"\n[theme]\nname = \"nord\"\n[keys.global]\nquit = \"Q\"\n",
+        ));
+
+        let (app, _) = drive_from(state, ",e", &mut editor, None).await;
+        remove(&files);
+
+        let state = app.state();
+        assert_eq!(editor.opened.len(), 1);
+        assert_eq!(state.icon_set, crate::ui::icons::IconSet::Nerd);
+        assert_eq!(state.theme().name, "Nord");
+        let quit = state
+            .keymap
+            .keys_for(crate::app::Action::Quit, &[crate::keys::Context::Global]);
+        assert_eq!(
+            quit.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            ["Q"]
+        );
+        assert_eq!(state.notice.as_deref(), Some("Applied config.toml"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_missing_config_toml_is_created_with_comments_only_before_the_editor_opens() {
+        let files = files("config-new");
+        let state = configured(&files.config, None);
+        let mut editor = FakeEditor::saving(Ok(""));
+
+        let (app, _) = drive_from(state, ",e", &mut editor, None).await;
+        let created = std::fs::read_to_string(files.config.join("config.toml")).unwrap();
+        let mode = std::os::unix::fs::PermissionsExt::mode(
+            &std::fs::metadata(files.config.join("config.toml"))
+                .unwrap()
+                .permissions(),
+        );
+        remove(&files);
+
+        assert_eq!(editor.opened[0].0, CONFIG_HEADER);
+        assert_eq!(created, CONFIG_HEADER);
+        assert!(
+            created
+                .lines()
+                .all(|line| line.is_empty() || line.starts_with('#'))
+        );
+        assert_eq!(mode & 0o777, 0o600);
+        assert!(crate::config::parse(CONFIG_HEADER, &[]).warnings.is_empty());
+        assert_eq!(
+            app.state().notice.as_deref(),
+            Some("config.toml did not change")
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unchanged_file_or_a_failed_editor_changes_nothing() {
+        for saves in [Ok(""), Err("`vi` exited with exit status: 1")] {
+            let files = files("config-same");
+            let state = configured(&files.config, Some("[ui]\nicons = \"nerd\"\n"));
+            let before = (state.icon_set, state.theme_idx);
+            let mut editor = FakeEditor::saving(saves);
+
+            let (app, _) = drive_from(state, ",e", &mut editor, None).await;
+            remove(&files);
+
+            assert_eq!((app.state().icon_set, app.state().theme_idx), before);
+            assert_eq!(app.state().failures.len(), usize::from(saves.is_err()));
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_section_left_with_a_problem_keeps_what_was_in_force() {
+        let files = files("config-broken");
+        let state = configured(
+            &files.config,
+            Some("[ui]\nicons = \"nerd\"\n[sync]\nidle-timeout = 60\n"),
+        );
+        let mut editor =
+            FakeEditor::saving(Ok("[ui]\nicons = \"sparkly\"\n[sync]\nidle-timeout = 90\n"));
+
+        let (app, _) = drive_from(state, ",e", &mut editor, None).await;
+        remove(&files);
+
+        let state = app.state();
+        assert_eq!(state.icon_set, crate::ui::icons::IconSet::Nerd);
+        assert_eq!(state.idle_timeout_secs, 90);
+        assert_eq!(state.settings.config.warnings.len(), 1);
+        assert_eq!(
+            state.notice.as_deref(),
+            Some("Applied config.toml; 1 problem, shown in the settings")
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_changed_update_check_needs_a_restart() {
+        let files = files("config-restart");
+        let state = configured(&files.config, None);
+        let mut editor = FakeEditor::saving(Ok("[updates]\ncheck = false\n"));
+
+        let (app, _) = drive_from(state, ",e", &mut editor, None).await;
+        remove(&files);
+
+        assert_eq!(
+            app.state().notice.as_deref(),
+            Some("Applied config.toml; [updates] check takes effect at the next start")
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_demo_opens_no_editor_for_config_toml() {
+        let mut editor = FakeEditor::saving(Ok("[ui]\nicons = \"nerd\"\n"));
+
+        let (app, _) = drive_with_editor(",e", &mut editor, None).await;
+
+        assert!(editor.opened.is_empty());
+        assert!(
+            app.state()
+                .notice
+                .as_deref()
+                .is_some_and(|notice| notice.contains("demo"))
+        );
     }
 }

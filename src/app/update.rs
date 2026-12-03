@@ -60,7 +60,10 @@ impl Update {
 /// The session keeps the theme either way.
 fn theme_saved(state: &mut State, slug: &str, result: Result<(), ThemeNotSaved>) -> bool {
     match result {
-        Ok(()) => false,
+        Ok(()) => {
+            state.settings.config.theme = Some(state.theme().name.clone());
+            false
+        }
         Err(ThemeNotSaved::Refused { path, why }) => {
             state.notice = Some(format!(
                 "The theme lasts this session only: {path} {why}, so it was left alone"
@@ -153,6 +156,10 @@ pub fn update(state: &mut State, event: Event) -> Update {
             let redraw = compose::closed(state, writing, result, &mut effects);
             Update { redraw, effects }
         }
+        Event::ConfigEdited(result) => Update {
+            redraw: settings::config_edited(state, result),
+            effects,
+        },
         Event::LiveSyncDue => {
             live::sync_due(state, &mut effects);
             Update {
@@ -604,6 +611,7 @@ impl State {
     fn scroll_overlay(&mut self, step: isize) -> bool {
         match self.top_modal() {
             Some(Modal::Cheatsheet { .. }) => return self.scroll_cheatsheet(step),
+            Some(Modal::Settings { .. }) => return settings::scroll(self, step),
             Some(Modal::Palette(_)) => {
                 let action = if step > 0 {
                     Action::ScrollDown

@@ -55,5 +55,11 @@ pub enum Effect {
         writing: Writing,
         text: String,
     },
+    /// Hand the terminal to the user's editor on `config.toml` in `dir`,
+    /// created with a header of comments when missing, and read it again.
+    /// Answered by [`super::Event::ConfigEdited`].
+    EditConfig {
+        dir: std::path::PathBuf,
+    },
     Quit,
 }

@@ -77,6 +77,11 @@ const SNAPSHOTS: &[(&str, &str, &str)] = &[
         "search__search_typing_the_at_120x36",
         "search__search_typing_the_at_80x24",
     ),
+    (
+        "Settings",
+        "settings__settings_at_120x36",
+        "settings__settings_at_80x24",
+    ),
 ];
 
 fn screen_name(screen: Screen) -> &'static str {
@@ -134,6 +139,7 @@ fn every_modal() -> Vec<Modal> {
             error: None,
         }),
         Modal::Search(Search::default()),
+        Modal::Settings { scroll: 0 },
     ]
 }
 

@@ -1,6 +1,6 @@
 # Configuration
 
-ratatoist reads `config.toml` from `$XDG_CONFIG_HOME/ratatoist/`, which is `~/.config/ratatoist/config.toml` by default, on macOS too. The file is optional: without it every setting has its default. ratatoist writes it in two cases only: picking a theme sets `[theme] name` (see [`[theme]`](#theme)), and the one-time move of an old `api_token` line into the OS keyring removes that line, described in [auth.md](auth.md). Both keep every other byte.
+ratatoist reads `config.toml` from `$XDG_CONFIG_HOME/ratatoist/`, which is `~/.config/ratatoist/config.toml` by default, on macOS too. The file is optional: without it every setting has its default. ratatoist writes it in three cases only: picking a theme sets `[theme] name` (see [`[theme]`](#theme)), the one-time move of an old `api_token` line into the OS keyring removes that line, described in [auth.md](auth.md), and opening a missing file from the settings overlay creates it with a header of comments (see [The settings overlay](#the-settings-overlay)). The first two keep every other byte.
 
 ```toml
 [ui]
@@ -116,6 +116,14 @@ Some actions have no default key and wait for the palette. `choose-theme` is one
 
 Every `*.json` file in `themes/` beside `config.toml` is read as a Base16 scheme: a `name` and the colours `base00` to `base0F` as `#rgb` or `#rrggbb` hex, the `#` optional. Each one becomes a theme I can pick by its `name`. The roles come from `base00` (background), `base03` (muted and borders), `base05` (text), `base08` (error and p1), `base09` (p2), `base0C` (accent) and `base0D` (p3); project dots also use `base0B` and `base0E`. A file that cannot be read or parsed is reported and skipped; the others still load.
 
+## The settings overlay
+
+`,` opens the settings overlay: every key on this page with the value in force and where it came from (`config.toml`, `ui_settings.json`, the default, `NO_COLOR`, or a theme picked this session), section by section, with the file's problems under the section they are about. `e` there opens `config.toml` in my editor: `$EDITOR`, else `$VISUAL`, else `vi`, run by `sh`, so a value with arguments such as `code --wait` works. A missing `config.toml` is first created, readable by my user alone, with a header of comments only, so creating it changes nothing.
+
+When the editor exits, ratatoist reads the file again and applies the theme, the icons, the keys, `wide-layout-columns` and `idle-timeout` at once; a changed `[updates] check` takes effect at the next start, and the notice says so. A section with a problem keeps what was in force before the edit, and the problem shows in the overlay. A file left unchanged, or an editor that exits non-zero, changes nothing. `--demo` reads no `config.toml`: the overlay shows the defaults and `e` opens no editor.
+
+The same editor writes comments (`c`) and descriptions (`E`). ratatoist opens it on a temporary file, readable by my user alone, in `$XDG_CACHE_HOME/ratatoist/` (the system's temporary folder under `--demo`), and removes the file when the editor exits. A comment with text is added; a description is saved when it changed. An empty comment, an unchanged description or an editor that exits non-zero sends nothing.
+
 ## When something is wrong
 
 Problems print to stderr before the TUI starts, one line each, naming the file, line and column:
@@ -130,7 +138,7 @@ config.toml:5:16: `sync.idle-timeout` must be a whole number of seconds from 0 t
 - A `[theme] name` that matches no theme is reported, and the theme `ui_settings.json` names is used if that file names one, otherwise the default theme.
 - A theme file that fails to load is reported as `themes/FILE.json:LINE:COL: problem; the theme is skipped`, or `themes/FILE.json: baseNN: problem; the theme is skipped` for a colour that is not one.
 
-ratatoist still starts in every case, and never rewrites the file to fix it.
+ratatoist still starts in every case, and never rewrites the file to fix it. The settings overlay (`,`) lists the same problems under their sections.
 
 `api_token` at the top of the file is the token setting of versions before 0.6.0. It is not reported as unknown, and the config loader never reads its value.
 

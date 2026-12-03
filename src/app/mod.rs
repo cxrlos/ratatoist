@@ -55,7 +55,11 @@ pub use release::ReleaseState;
 pub use reminders::can_edit_reminders;
 pub use reschedule::{can_postpone_overdue, can_reschedule};
 pub use search::{Excerpt, Search, SearchGroup, SearchHit, can_toggle_completed, search_results};
-pub use settings::can_edit_config;
+pub(crate) use settings::apply as apply_settings;
+pub use settings::{
+    OldSettings, SECTIONS, SETTINGS, SettingRow, Settings, Source, can_edit_config, section_of,
+    why_not_editable,
+};
 pub use state::{
     COUNTED_FILTERS, DEFAULT_IDLE_TIMEOUT_SECS, DEFAULT_UPCOMING_DAYS, DEFAULT_WIDE_LAYOUT_COLUMNS,
     Indicator, ListFilter, OverviewStats, Pane, Screen, Sort, State, SyncHealth, UserRecord,
