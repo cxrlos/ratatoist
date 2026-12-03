@@ -15,7 +15,7 @@ expression: redrawn(&app).backend()
 "┃  ○ Review the logo o│  ○ Reply to Teo about the weekend  @waiting              yesterday ▮▯▯ P3│                     │"
 "┃◆ Today (11)         │Home (8)                                                                  │                     │"
 "┃  ○ Call the plumber │  ○ Take out the recycling  @15min  ↻                         today ··· P4│o                    │"
-"┃  ○ 買い物リストを作る  ○ Vacuum the living room  ↻                              tomorrow ··· P4│ond drawer.          │" Hidden by multi-width symbols: [(6, " "), (8, " "), (10, " "), (12, " "), (14, " "), (16, " "), (18, " "), (20, " "), (22, " ")]
+"┃  ○ 買い物リストを作 │  ○ Vacuum the living room  ↻                              tomorrow ··· P4│ond drawer.          │" Hidden by multi-width symbols: [(6, " "), (8, " "), (10, " "), (12, " "), (14, " "), (16, " "), (18, " "), (20, " ")]
 "┃  ○ Take out the recy│  ○ Change the bedsheets  ↻                                  Nov 25 ··· P4│                     │"
 "┃  ○ Pay the electrici│  ○ Fix the wobbly chair leg  ✉1                             Nov 18 ▮▯▯ P3│                     │"
 "┃  ○ Finish «La casa d│  ○ Replace the hallway bulb  @quick @errand                        ··· P4│                     │"

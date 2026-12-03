@@ -15,7 +15,7 @@ expression: app.backend()
 "┃  ○ Review the logo│ 09:00:00  offline · load the comments on "Fix the wobbly chair leg"          │                   │"
 "┃◆ Today (11)       │   Todoist could not be reached. Check the network; ratatoist syncs again     │                   │"
 "┃  ○ Call the plumbe│   when it is back.                                                           │                   │"
-"┃  ○ 買い物リストを作   cannot reach Todoist: connection refused                                   │                   │" Hidden by multi-width symbols: [(6, " "), (8, " "), (10, " "), (12, " "), (14, " "), (16, " "), (18, " "), (20, " ")]
+"┃  ○ 買い物リストを │   cannot reach Todoist: connection refused                                   │                   │" Hidden by multi-width symbols: [(6, " "), (8, " "), (10, " "), (12, " "), (14, " "), (16, " "), (18, " ")]
 "┃  ○ Take out the re│                                                                              │                   │"
 "┃  ○ Pay the electri│ 09:00:00  rate limited · sync with Todoist                                   │d drawer.          │"
 "┃  ○ Finish «La casa│   Todoist's rate limit is used up until 09:01. Wait for it to lift, then     │                   │"
