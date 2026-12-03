@@ -290,6 +290,19 @@ fn a_completed_task_cannot_be_rescheduled() {
     assert!(flushes(&keys(&mut app, "tt")).is_empty());
 }
 
+#[test]
+fn the_reschedule_keys_are_unavailable_on_the_projects_and_labels_screens() {
+    let mut app = app();
+    send(&mut app, [key('1')]);
+    assert!(ratatoist::app::can_reschedule(app.state()));
+
+    for screen in ['4', '5'] {
+        send(&mut app, [key(screen)]);
+
+        assert!(!ratatoist::app::can_reschedule(app.state()), "{screen}");
+    }
+}
+
 /// The open overdue tasks of the user's, subtasks included, by id.
 fn overdue_ids(app: &App<TestBackend>) -> Vec<String> {
     let state = app.state();
