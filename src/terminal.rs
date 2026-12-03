@@ -9,7 +9,8 @@ use std::panic;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Once;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::task::Poll;
 
 use anyhow::{Context, bail};
 use crossterm::event::{DisableBracketedPaste, EnableBracketedPaste};
@@ -18,6 +19,9 @@ use crossterm::{cursor, execute};
 use tokio::signal::unix::{SignalKind, signal};
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+/// How many times the terminal has been handed to another program and
+/// taken back, so a shutdown future can tell a handoff ended.
+static HANDOFFS: AtomicU64 = AtomicU64::new(0);
 static PANIC_HOOK: Once = Once::new();
 
 /// Holds the terminal in raw mode on the alternate screen. Dropping it, or a
@@ -196,6 +200,7 @@ impl HandedOver {
 
 impl Drop for HandedOver {
     fn drop(&mut self) {
+        HANDOFFS.fetch_add(1, Ordering::SeqCst);
         if self.held
             && let Err(error) = take_over()
         {
@@ -218,18 +223,34 @@ fn restore_before_panic_message() {
 /// Resolves on SIGINT, SIGTERM or SIGHUP, so the runtime can return and the
 /// guard can restore the terminal instead of the process dying in raw mode.
 /// Raw mode turns Ctrl-C into a key press, so SIGINT only comes from outside,
-/// as with `kill -INT`.
+/// as with `kill -INT`, or while the terminal is handed to an editor, when
+/// Ctrl-C in one that leaves the terminal alone (`code --wait`) reaches
+/// ratatoist's process group too. A SIGINT from a handoff is dropped: the
+/// first poll after one listens for SIGINT afresh, forgetting any that
+/// came before. SIGTERM and SIGHUP always resolve it.
 pub fn shutdown_signal() -> io::Result<impl Future<Output = ()>> {
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut terminate = signal(SignalKind::terminate())?;
     let mut hangup = signal(SignalKind::hangup())?;
-    Ok(async move {
-        tokio::select! {
-            _ = interrupt.recv() => {}
-            _ = terminate.recv() => {}
-            _ = hangup.recv() => {}
+    let mut handoffs = HANDOFFS.load(Ordering::SeqCst);
+    Ok(std::future::poll_fn(move |cx| {
+        let now = HANDOFFS.load(Ordering::SeqCst);
+        if now != handoffs {
+            handoffs = now;
+            match signal(SignalKind::interrupt()) {
+                Ok(fresh) => interrupt = fresh,
+                Err(error) => tracing::warn!(%error, "could not listen for SIGINT afresh"),
+            }
         }
-    })
+        let received = [&mut interrupt, &mut terminate, &mut hangup]
+            .into_iter()
+            .any(|signal| signal.poll_recv(cx).is_ready());
+        if received {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    }))
 }
 
 #[cfg(test)]
