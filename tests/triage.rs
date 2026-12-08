@@ -431,7 +431,7 @@ fn after_the_last_task_the_end_card_shows_the_tally_and_k_goes_back() {
 
     assert!(app.state().triage.as_ref().unwrap().is_done());
     assert!(
-        shows(&app, &format!("All {total} done")),
+        shows(&app, &format!("All {total} triaged")),
         "{}",
         screen(&app)
     );

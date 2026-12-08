@@ -38,7 +38,7 @@ pub fn render(state: &State, frame: &mut Frame, area: Rect) {
     let task = triage_card_task(state);
     let Some(task) = task.filter(|_| !triage.is_done()) else {
         let bold = Style::new().add_modifier(Modifier::BOLD);
-        let done = Line::styled(format!("All {} done", triage.len()), bold);
+        let done = Line::styled(format!("All {} triaged", triage.len()), bold);
         text::draw(frame, done, card_area);
         return;
     };
