@@ -47,6 +47,19 @@ dist plan
 
 The actions in `release.yml` are pinned to commits, with a version comment, through `github-action-commits` in `dist-workspace.toml`; `actions/checkout` is the same commit `ci.yml` uses. Dependabot skips `release.yml` (`exclude-paths` in `.github/dependabot.yml`), and the `plan` check is required on `main`, so a hand edit cannot merge. When Dependabot bumps `actions/checkout` in the other workflows, I copy the new commit into `github-action-commits` and run `dist generate` in that PR, and I refresh `actions/upload-artifact` and `actions/download-artifact` the same way when I upgrade dist. To upgrade dist itself, I install the new version and run `dist init`, which rewrites `cargo-dist-version` and `release.yml`.
 
+## The Nix flake
+
+`flake.nix` builds ratatoist with [crane](https://crane.dev) for the four release platforms, from the default branch rather than from a release: `nix run github:cxrlos/ratatoist` runs whatever `main` holds. Its inputs are pinned: crane to a tag, nixpkgs to a `nixos-26.05` commit, and `flake.lock` holds their hashes. The `nix flake check` job in `ci.yml` builds the package on Linux with `--no-update-lock-file`, so a lock that does not match `flake.nix` fails it. I have no Nix locally, so that job is the only proof the flake and its lock work; macOS builds are not checked in CI.
+
+To bump nixpkgs, I pick a commit on `nixos-26.05` at least two weeks old and read its date:
+
+```bash
+gh api repos/NixOS/nixpkgs/commits/<sha> \
+  --jq .commit.committer.date
+```
+
+Then I put the sha in `nixpkgs.url` in `flake.nix` (and the date in the comment above it) and in both `rev` fields of the `nixpkgs` node in `flake.lock`, and set its `lastModified` to that date in Unix seconds (`date -u -d <date> +%s`). With Nix at hand, `nix flake update nixpkgs` writes the lock instead. Without it, I push the PR and the `nix flake check` job fails with the NAR hash it computed (`NAR hash mismatch ... got 'sha256-...'`), which goes into `narHash`; the next run must pass. crane is bumped the same way, from its tag.
+
 ## One-time setup (manual)
 
 Done: squash merge only with the PR title as the commit message, delete branches on merge, immutable releases, the `main` ruleset with the CI checks.
