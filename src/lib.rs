@@ -4,6 +4,7 @@ pub mod auth;
 pub mod browser;
 pub mod cache;
 pub mod cli;
+pub mod completions;
 pub mod config;
 pub mod config_write;
 pub mod keys;

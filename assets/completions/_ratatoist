@@ -1,0 +1,282 @@
+#compdef ratatoist
+
+autoload -U is-at-least
+
+_ratatoist() {
+    typeset -A opt_args
+    typeset -a _arguments_options
+    local ret=1
+
+    if is-at-least 5.2; then
+        _arguments_options=(-s -S -C)
+    else
+        _arguments_options=(-s -C)
+    fi
+
+    local context curcontext="$curcontext" state line
+    _arguments "${_arguments_options[@]}" : \
+'--demo[Open a fictional Todoist account\: no token, keyring or network]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+":: :_ratatoist_commands" \
+"*::: :->ratatoist" \
+&& ret=0
+    case $state in
+    (ratatoist)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:ratatoist-command-$line[1]:"
+        case $line[1] in
+            (auth)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_ratatoist__subcmd__auth_commands" \
+"*::: :->auth" \
+&& ret=0
+
+    case $state in
+    (auth)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:ratatoist-auth-command-$line[1]:"
+        case $line[1] in
+            (login)
+_arguments "${_arguments_options[@]}" : \
+'--stdin[Read the token from standard input instead of prompting]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(status)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(logout)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_ratatoist__subcmd__auth__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:ratatoist-auth-help-command-$line[1]:"
+        case $line[1] in
+            (login)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(status)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(logout)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
+(completions)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+':shell -- The shell to complete in:(bash zsh fish)' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_ratatoist__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:ratatoist-help-command-$line[1]:"
+        case $line[1] in
+            (auth)
+_arguments "${_arguments_options[@]}" : \
+":: :_ratatoist__subcmd__help__subcmd__auth_commands" \
+"*::: :->auth" \
+&& ret=0
+
+    case $state in
+    (auth)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:ratatoist-help-auth-command-$line[1]:"
+        case $line[1] in
+            (login)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(status)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(logout)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+(completions)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+}
+
+(( $+functions[_ratatoist_commands] )) ||
+_ratatoist_commands() {
+    local commands; commands=(
+'auth:Store, check or remove the Todoist API token' \
+'completions:Print the completion script for a shell' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'ratatoist commands' commands "$@"
+}
+(( $+functions[_ratatoist__subcmd__auth_commands] )) ||
+_ratatoist__subcmd__auth_commands() {
+    local commands; commands=(
+'login:Prompt for a token, check it against Todoist and store it in the OS keyring' \
+'status:Show where the token comes from and which account it belongs to' \
+'logout:Remove ratatoist'\''s keyring entry' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'ratatoist auth commands' commands "$@"
+}
+(( $+functions[_ratatoist__subcmd__auth__subcmd__help_commands] )) ||
+_ratatoist__subcmd__auth__subcmd__help_commands() {
+    local commands; commands=(
+'login:Prompt for a token, check it against Todoist and store it in the OS keyring' \
+'status:Show where the token comes from and which account it belongs to' \
+'logout:Remove ratatoist'\''s keyring entry' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'ratatoist auth help commands' commands "$@"
+}
+(( $+functions[_ratatoist__subcmd__auth__subcmd__help__subcmd__help_commands] )) ||
+_ratatoist__subcmd__auth__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'ratatoist auth help help commands' commands "$@"
+}
+(( $+functions[_ratatoist__subcmd__auth__subcmd__help__subcmd__login_commands] )) ||
+_ratatoist__subcmd__auth__subcmd__help__subcmd__login_commands() {
+    local commands; commands=()
+    _describe -t commands 'ratatoist auth help login commands' commands "$@"
+}
+(( $+functions[_ratatoist__subcmd__auth__subcmd__help__subcmd__logout_commands] )) ||
+_ratatoist__subcmd__auth__subcmd__help__subcmd__logout_commands() {
+    local commands; commands=()
+    _describe -t commands 'ratatoist auth help logout commands' commands "$@"
+}
+(( $+functions[_ratatoist__subcmd__auth__subcmd__help__subcmd__status_commands] )) ||
+_ratatoist__subcmd__auth__subcmd__help__subcmd__status_commands() {
+    local commands; commands=()
+    _describe -t commands 'ratatoist auth help status commands' commands "$@"
+}
+(( $+functions[_ratatoist__subcmd__auth__subcmd__login_commands] )) ||
+_ratatoist__subcmd__auth__subcmd__login_commands() {
+    local commands; commands=()
+    _describe -t commands 'ratatoist auth login commands' commands "$@"
+}
+(( $+functions[_ratatoist__subcmd__auth__subcmd__logout_commands] )) ||
+_ratatoist__subcmd__auth__subcmd__logout_commands() {
+    local commands; commands=()
+    _describe -t commands 'ratatoist auth logout commands' commands "$@"
+}
+(( $+functions[_ratatoist__subcmd__auth__subcmd__status_commands] )) ||
+_ratatoist__subcmd__auth__subcmd__status_commands() {
+    local commands; commands=()
+    _describe -t commands 'ratatoist auth status commands' commands "$@"
+}
+(( $+functions[_ratatoist__subcmd__completions_commands] )) ||
+_ratatoist__subcmd__completions_commands() {
+    local commands; commands=()
+    _describe -t commands 'ratatoist completions commands' commands "$@"
+}
+(( $+functions[_ratatoist__subcmd__help_commands] )) ||
+_ratatoist__subcmd__help_commands() {
+    local commands; commands=(
+'auth:Store, check or remove the Todoist API token' \
+'completions:Print the completion script for a shell' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'ratatoist help commands' commands "$@"
+}
+(( $+functions[_ratatoist__subcmd__help__subcmd__auth_commands] )) ||
+_ratatoist__subcmd__help__subcmd__auth_commands() {
+    local commands; commands=(
+'login:Prompt for a token, check it against Todoist and store it in the OS keyring' \
+'status:Show where the token comes from and which account it belongs to' \
+'logout:Remove ratatoist'\''s keyring entry' \
+    )
+    _describe -t commands 'ratatoist help auth commands' commands "$@"
+}
+(( $+functions[_ratatoist__subcmd__help__subcmd__auth__subcmd__login_commands] )) ||
+_ratatoist__subcmd__help__subcmd__auth__subcmd__login_commands() {
+    local commands; commands=()
+    _describe -t commands 'ratatoist help auth login commands' commands "$@"
+}
+(( $+functions[_ratatoist__subcmd__help__subcmd__auth__subcmd__logout_commands] )) ||
+_ratatoist__subcmd__help__subcmd__auth__subcmd__logout_commands() {
+    local commands; commands=()
+    _describe -t commands 'ratatoist help auth logout commands' commands "$@"
+}
+(( $+functions[_ratatoist__subcmd__help__subcmd__auth__subcmd__status_commands] )) ||
+_ratatoist__subcmd__help__subcmd__auth__subcmd__status_commands() {
+    local commands; commands=()
+    _describe -t commands 'ratatoist help auth status commands' commands "$@"
+}
+(( $+functions[_ratatoist__subcmd__help__subcmd__completions_commands] )) ||
+_ratatoist__subcmd__help__subcmd__completions_commands() {
+    local commands; commands=()
+    _describe -t commands 'ratatoist help completions commands' commands "$@"
+}
+(( $+functions[_ratatoist__subcmd__help__subcmd__help_commands] )) ||
+_ratatoist__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'ratatoist help help commands' commands "$@"
+}
+
+if [ "$funcstack[1]" = "_ratatoist" ]; then
+    _ratatoist "$@"
+else
+    compdef _ratatoist ratatoist
+fi

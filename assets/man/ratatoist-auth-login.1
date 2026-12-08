@@ -1,0 +1,16 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH ratatoist-auth-login 1  ratatoist 
+.SH NAME
+ratatoist\-auth\-login \- Prompt for a token, check it against Todoist and store it in the OS keyring
+.SH SYNOPSIS
+\fBratatoist auth login\fR [\fB\-\-stdin\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Prompt for a token, check it against Todoist and store it in the OS keyring
+.SH OPTIONS
+.TP
+\fB\-\-stdin\fR
+Read the token from standard input instead of prompting
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
