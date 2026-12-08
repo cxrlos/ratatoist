@@ -533,9 +533,6 @@ impl<'r> Output<'r> {
         let width = text::char_width(c);
         if !self.at_start && self.used + width > self.width {
             self.new_line();
-            if c == ' ' {
-                return;
-            }
         }
         match self.line.last_mut() {
             Some((text, last)) if *last == style && !self.at_start => text.push(c),
@@ -734,6 +731,11 @@ mod tests {
             style_of(&lines, " (https://x.example)"),
             theme.markdown_url()
         );
+    }
+
+    #[test]
+    fn a_wrapped_code_line_keeps_its_space_at_the_start_of_the_next_part() {
+        assert_eq!(rendered("```\nab cd\n```", 4), ["  ab", "   c", "  d"]);
     }
 
     #[test]
