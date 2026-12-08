@@ -784,3 +784,114 @@ async fn quitting_keeps_the_queue_and_the_next_start_replays_it() {
     assert!(after.queue.is_empty());
     assert_eq!(app.state().queued_count(), 0);
 }
+
+/// The app as a restart paints it: the fixture's store with `edit` made,
+/// and `queue` restored from the cache.
+fn restarted(queue: Vec<QueuedWrite>, edit: impl FnOnce(&mut Task)) -> App<TestBackend> {
+    let mut state = State::new(now());
+    let mut store = app().state().store.clone();
+    if let Some(task) = store.tasks.by_id_mut("t-milk") {
+        edit(task);
+    }
+    state.paint_from_cache(store, "cached-token".to_owned(), "u1".to_owned());
+    state.restore_queue(queue, Vec::new());
+    App::new(TestBackend::new(120, 36), state).unwrap()
+}
+
+/// A queued write to "Buy oat milk", whose snapshot is `before`.
+fn queued(kind: &str, args: serde_json::Value, before: Task) -> QueuedWrite {
+    QueuedWrite {
+        command: SyncCommand {
+            r#type: kind.to_owned(),
+            temp_id: None,
+            uuid: format!("uuid-{kind}"),
+            args,
+        },
+        op: Some(OptimisticOp::TaskUpdated {
+            task_id: "t-milk".to_owned(),
+            before: Box::new(before),
+        }),
+        action: "edit \"Buy oat milk\"".to_owned(),
+    }
+}
+
+fn milk() -> Task {
+    app().state().store.tasks.by_id("t-milk").unwrap().clone()
+}
+
+fn stats_asked(effects: &[Effect]) -> bool {
+    effects.iter().any(|e| matches!(e, Effect::FetchStats))
+}
+
+#[test]
+fn a_completion_replayed_after_a_restart_makes_the_analytics_stale() {
+    let close = queued("item_close", serde_json::json!({ "id": "t-milk" }), milk());
+    let mut app = restarted(vec![close], |task| task.checked = true);
+    assert!(stats_asked(&send(&mut app, [key('6')])));
+    send(
+        &mut app,
+        [
+            Event::Stats(Ok(Box::default())),
+            Event::CompletedTasks {
+                query: ratatoist::todoist::CompletedQuery {
+                    project_id: None,
+                    window: ratatoist::todoist::CompletedWindow::latest(now().date()),
+                },
+                result: Ok(Vec::new()),
+            },
+        ],
+    );
+    assert!(!stats_asked(&send(&mut app, [key('1'), key('6')])));
+
+    let replayed = flushes(
+        &app.handle(Event::Synced(Ok(Box::new(
+            serde_json::from_value(serde_json::json!({
+                "full_sync": false,
+                "sync_token": "back-online",
+                "user": { "id": "u1" },
+            }))
+            .unwrap(),
+        ))))
+        .unwrap(),
+    );
+    app.handle(Event::CommandsSent {
+        uuids: uuids(&replayed[0]),
+        result: Ok(accepted(&replayed[0], serde_json::json!({}))),
+    })
+    .unwrap();
+
+    assert!(stats_asked(&send(&mut app, [key('1'), key('6')])));
+}
+
+#[test]
+fn a_restart_shows_a_queued_due_string_as_typed() {
+    let edit = queued(
+        "item_update",
+        serde_json::json!({ "id": "t-milk", "due_string": "next friday" }),
+        milk(),
+    );
+
+    let app = restarted(vec![edit], |_| {});
+
+    assert_eq!(app.state().pending_due("t-milk"), Some("next friday"));
+}
+
+#[test]
+fn a_restart_shows_a_queued_recurring_completion_pending() {
+    let mut before = milk();
+    before.due = Some(ratatoist::todoist::model::Due {
+        date: "2026-11-22".to_owned(),
+        is_recurring: true,
+        string: Some("every day".to_owned()),
+        ..ratatoist::todoist::model::Due::default()
+    });
+    let complete = queued(
+        "item_complete",
+        serde_json::json!({ "id": "t-milk" }),
+        before.clone(),
+    );
+
+    let app = restarted(vec![complete], |task| *task = before);
+
+    assert_eq!(app.state().pending_due("t-milk"), Some("every day"));
+}

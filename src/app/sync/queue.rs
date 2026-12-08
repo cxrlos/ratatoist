@@ -191,10 +191,13 @@ impl State {
 
     /// Takes back the writes the cache kept, applied in the store it
     /// painted, and what syncs parked for their tasks; they wait in the
-    /// queue for the first sync that succeeds.
+    /// queue for the first sync that succeeds. As when they were made, a
+    /// completion is noted for the Analytics screen, and a typed due string
+    /// or a recurring completion shows as pending until Todoist answers.
     pub fn restore_queue(&mut self, queue: Vec<QueuedWrite>, parked: Vec<Task>) {
         for write in queue {
             let uuid = write.command.uuid.clone();
+            self.restore_pending(&write);
             self.pending_actions.insert(uuid.clone(), write.action);
             if let Some(op) = write.op {
                 self.temp_id_pending.insert(uuid.clone(), op);
@@ -207,6 +210,33 @@ impl State {
         }
         for task in parked {
             self.parked.insert(task.id.clone(), task);
+        }
+    }
+
+    /// What sending `write` noted beside its command: a completion for the
+    /// Analytics screen, and the due a task shows until Todoist answers.
+    fn restore_pending(&mut self, write: &QueuedWrite) {
+        let command = &write.command;
+        if matches!(command.r#type.as_str(), "item_close" | "item_complete") {
+            crate::app::analytics::completion_sent(self, &command.uuid);
+        }
+        let Some(task_id) = command_task(command) else {
+            return;
+        };
+        let due = match command.r#type.as_str() {
+            "item_update" => command.args["due_string"].as_str().map(str::to_owned),
+            "item_complete" => match &write.op {
+                Some(OptimisticOp::TaskUpdated { before, .. }) => before
+                    .due
+                    .as_ref()
+                    .filter(|due| due.is_recurring)
+                    .map(|due| due.string.clone().unwrap_or_else(|| due.date.clone())),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(due) = due {
+            self.pending_due.insert(task_id.to_owned(), due);
         }
     }
 
