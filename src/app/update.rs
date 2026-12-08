@@ -148,7 +148,9 @@ fn apply(state: &mut State, event: Event) -> Update {
             Update::redraw(effects)
         }
         Event::QuickAdded { request, result } => {
+            let tasks = state.store.tasks.stamp();
             quick_add::answered(state, &request, result, &mut effects);
+            filters::store_changed(state, tasks, &mut effects);
             Update::redraw(effects)
         }
         Event::Comments {

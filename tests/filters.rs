@@ -592,3 +592,30 @@ async fn a_saved_filter_whose_first_run_fails_shows_why_and_a_rerun_fills_it() {
             .is_none()
     );
 }
+
+#[tokio::test]
+async fn quick_add_runs_the_filter_list_again() {
+    let client = demo::client(&now());
+    let mut app = sized(120, 36);
+    open_filter(&mut app, &client, "Focus").await;
+    send(&mut app, [key('a')]);
+    send(&mut app, typed("Buy bread today"));
+    let effects = send(&mut app, [press(KeyCode::Enter)]);
+    let Some(Effect::QuickAdd { request, text }) = effects
+        .iter()
+        .find(|effect| matches!(effect, Effect::QuickAdd { .. }))
+    else {
+        panic!("no quick add: {effects:?}");
+    };
+    let result = client.quick_add(text).await.map(Box::new);
+
+    let rerun = send(
+        &mut app,
+        [Event::QuickAdded {
+            request: request.clone(),
+            result,
+        }],
+    );
+
+    assert_eq!(fetches(&rerun).len(), 1, "{rerun:?}");
+}
