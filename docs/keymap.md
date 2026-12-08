@@ -142,9 +142,23 @@ While the quick-add line or a prompt is open, a character typed without Ctrl or 
 
 | Action | Keys (vim) | Keys (standard) | Description |
 | --- | --- | --- | --- |
-| `close` | `<Esc>` | `<Esc>` | Close the top overlay or step back |
 | `next-task` | `j` | `<Down>` | Step to the next task |
 | `previous-task` | `k` | `<Up>` | Step back to the previous task |
+| `close` | `<Esc>` | `<Esc>` | Close the top overlay or step back |
+| `toggle-complete` | `x` | `<C-x>` | Complete the task, or reopen it |
+| `edit-priority` | `p` | `p` | Change the priority |
+| `edit-due-date` | `d`, `td` | `d`, `td` | Set or clear the due date |
+| `edit-content` | `e` | `e` | Edit the content |
+| `edit-description` | `E` | `E` | Edit the description |
+| `comment` | `c` | `c` | Comment on the task |
+| `edit-labels` | `L` | `L` | Set the task's labels |
+| `move-task` | `m` | `m` | Move the task to another project or section |
+| `edit-deadline` | `D` | `D` | Set or clear the deadline |
+| `edit-reminders` | `r` | `r` | List, add and remove the task's reminders |
+| `due-today` | `tt` | `tt` | Move the due date to today |
+| `due-tomorrow` | `tm` | `tm` | Move the due date to tomorrow |
+| `due-next-week` | `tw` | `tw` | Move the due date to next Monday |
+| `due-none` | `tn` | `tn` | Remove the due date |
 
 ## Analytics (`[keys.analytics]`)
 

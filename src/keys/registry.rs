@@ -52,6 +52,9 @@ impl ActionSpec {
     /// own word (`apply`, `add`, `remove`), and `add` over the quick-add
     /// line.
     pub fn hint_in(&self, state: &State) -> Option<Hint> {
+        if state.triage.is_some() && super::active_overlay(state).is_none() {
+            return triage_hint(self.action);
+        }
         match (self.action, state.top_modal()) {
             (Action::Accept, Some(Modal::Picker(picker))) => self.hint.map(|hint| Hint {
                 word: picker.accept_word().unwrap_or(hint.word),
@@ -80,6 +83,27 @@ impl ActionSpec {
         } else {
             Availability::Unavailable
         }
+    }
+}
+
+/// Where the bottom bar shows `action` while triage takes the screen: the
+/// steps and Esc, then the edits that step on and the edits that stay on
+/// the card. Nothing else shows there.
+fn triage_hint(action: Action) -> Option<Hint> {
+    match action {
+        Action::NextTask => moves("next"),
+        Action::PreviousTask => moves("previous"),
+        Action::Close => moves("leave"),
+        Action::ToggleComplete => does("complete"),
+        Action::Reschedule(_) => does("due"),
+        Action::MoveTask => does("move"),
+        Action::Edit(Editable::Priority) => does("priority"),
+        Action::Edit(Editable::Labels) => does("labels"),
+        Action::Edit(Editable::Deadline) => edits("deadline"),
+        Action::Edit(Editable::Content | Editable::Description) => edits("edit"),
+        Action::Comment => edits("comment"),
+        Action::Undo => edits("undo"),
+        _ => None,
     }
 }
 
@@ -202,6 +226,9 @@ const PROJECTS: &[Context] = &[Context::Projects];
 const UPCOMING: &[Context] = &[Context::Upcoming];
 const SELECTION: &[Context] = &[Context::Selection];
 const TRIAGE: &[Context] = &[Context::Triage];
+/// The task edits, which apply on a task list, in the detail, and to
+/// triage's card.
+const EDITS: &[Context] = &[Context::List, Context::Detail, Context::Triage];
 const OVERLAY: &[Context] = &[Context::Overlay];
 /// Esc steps back from everything but the top level of a screen, and
 /// leaves triage.
@@ -623,6 +650,30 @@ pub static ACTIONS: &[ActionSpec] = &[
         available: is_confirming,
     },
     ActionSpec {
+        action: Action::NextTask,
+        id: "next-task",
+        description: "Step to the next task",
+        label: "next / previous task",
+        group: Group::Move,
+        hint: None,
+        contexts: TRIAGE,
+        overlays: &[],
+        default_keys: &[&[Key::char('j')]],
+        available: app::can_step_triage,
+    },
+    ActionSpec {
+        action: Action::PreviousTask,
+        id: "previous-task",
+        description: "Step back to the previous task",
+        label: "next / previous task",
+        group: Group::Move,
+        hint: None,
+        contexts: TRIAGE,
+        overlays: &[],
+        default_keys: &[&[Key::char('k')]],
+        available: app::can_step_back_triage,
+    },
+    ActionSpec {
         action: Action::Close,
         id: "close",
         description: "Close the top overlay or step back",
@@ -641,7 +692,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         label: "complete / reopen",
         group: Group::Edit,
         hint: edits("complete"),
-        contexts: PANES,
+        contexts: EDITS,
         overlays: &[],
         default_keys: &[&[Key::char('x')]],
         available: has_task_or_marks,
@@ -665,7 +716,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         label: "priority",
         group: Group::Edit,
         hint: edits("priority"),
-        contexts: PANES,
+        contexts: EDITS,
         overlays: &[],
         default_keys: &[&[Key::char('p')]],
         available: has_task_or_marks,
@@ -677,7 +728,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         label: "due date",
         group: Group::Edit,
         hint: edits("due"),
-        contexts: PANES,
+        contexts: EDITS,
         overlays: &[],
         default_keys: &[&[Key::char('d')], &[Key::char('t'), Key::char('d')]],
         available: has_task_or_marks,
@@ -689,7 +740,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         label: "content / description",
         group: Group::Edit,
         hint: edits("edit"),
-        contexts: PANES,
+        contexts: EDITS,
         overlays: &[],
         default_keys: &[&[Key::char('e')]],
         available: edits_one_task,
@@ -701,7 +752,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         label: "content / description",
         group: Group::Edit,
         hint: edits("edit"),
-        contexts: PANES,
+        contexts: EDITS,
         overlays: &[],
         default_keys: &[&[Key::char('E')]],
         available: edits_one_task,
@@ -713,7 +764,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         label: "comment",
         group: Group::Edit,
         hint: edits("comment"),
-        contexts: PANES,
+        contexts: EDITS,
         overlays: &[],
         default_keys: &[&[Key::char('c')]],
         available: edits_one_task,
@@ -725,7 +776,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         label: "labels",
         group: Group::Edit,
         hint: None,
-        contexts: PANES,
+        contexts: EDITS,
         overlays: &[],
         default_keys: &[&[Key::char('L')]],
         available: has_task_or_marks,
@@ -737,7 +788,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         label: "move",
         group: Group::Edit,
         hint: None,
-        contexts: PANES,
+        contexts: EDITS,
         overlays: &[],
         default_keys: &[&[Key::char('m')]],
         available: has_task_or_marks,
@@ -749,7 +800,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         label: "deadline",
         group: Group::Edit,
         hint: None,
-        contexts: PANES,
+        contexts: EDITS,
         overlays: &[],
         default_keys: &[&[Key::char('D')]],
         available: edits_one_task,
@@ -761,7 +812,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         label: "reminders",
         group: Group::Edit,
         hint: None,
-        contexts: PANES,
+        contexts: EDITS,
         overlays: &[],
         default_keys: &[&[Key::char('r')]],
         available: |state| nothing_marked(state) && app::can_edit_reminders(state),
@@ -773,7 +824,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         label: "due today",
         group: Group::Edit,
         hint: None,
-        contexts: PANES,
+        contexts: EDITS,
         overlays: &[],
         default_keys: &[&[Key::char('t'), Key::char('t')]],
         available: app::can_reschedule,
@@ -785,7 +836,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         label: "due tomorrow",
         group: Group::Edit,
         hint: None,
-        contexts: PANES,
+        contexts: EDITS,
         overlays: &[],
         default_keys: &[&[Key::char('t'), Key::char('m')]],
         available: app::can_reschedule,
@@ -797,7 +848,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         label: "due next Monday",
         group: Group::Edit,
         hint: None,
-        contexts: PANES,
+        contexts: EDITS,
         overlays: &[],
         default_keys: &[&[Key::char('t'), Key::char('w')]],
         available: app::can_reschedule,
@@ -809,7 +860,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         label: "no due date",
         group: Group::Edit,
         hint: None,
-        contexts: PANES,
+        contexts: EDITS,
         overlays: &[],
         default_keys: &[&[Key::char('t'), Key::char('n')]],
         available: app::can_reschedule,
@@ -981,30 +1032,6 @@ pub static ACTIONS: &[ActionSpec] = &[
         overlays: &[],
         default_keys: &[&[Key::char('T')]],
         available: app::can_start_triage,
-    },
-    ActionSpec {
-        action: Action::NextTask,
-        id: "next-task",
-        description: "Step to the next task",
-        label: "next / previous task",
-        group: Group::Move,
-        hint: None,
-        contexts: TRIAGE,
-        overlays: &[],
-        default_keys: &[&[Key::char('j')]],
-        available: app::can_step_triage,
-    },
-    ActionSpec {
-        action: Action::PreviousTask,
-        id: "previous-task",
-        description: "Step back to the previous task",
-        label: "next / previous task",
-        group: Group::Move,
-        hint: None,
-        contexts: TRIAGE,
-        overlays: &[],
-        default_keys: &[&[Key::char('k')]],
-        available: app::can_step_triage,
     },
     ActionSpec {
         action: Action::ShowScreen(Screen::Inbox),

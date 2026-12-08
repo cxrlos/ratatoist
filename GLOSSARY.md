@@ -66,6 +66,10 @@ _Avoid_: history (the messages log keeps that off), audit log, changelog
 A task the user picked with `V` on the list on screen, so completing, the priority, the labels, the due date and moving change it together with every other marked task. Marks last until they are cleared, an edit is sent or another list shows.
 _Avoid_: checked task (a completed one), Vim range
 
+**Triage**:
+Stepping through a task list one task at a time, on a card that fills the screen, with `T`: the list's open tasks are taken once, in row order, and completing, moving or rescheduling the card's task steps on to the next one. Its place on each list is kept for the session.
+_Avoid_: review mode, inbox zero, process (`tod`'s word)
+
 ## Organizing
 
 **Project**:

@@ -22,6 +22,7 @@ mod settings;
 pub mod style;
 pub mod text;
 pub mod theme;
+mod triage;
 mod upcoming;
 pub mod which_key;
 
@@ -94,6 +95,10 @@ fn render_body(state: &State, frame: &mut Frame, area: Rect) {
     }
     if state.loading {
         error::render_loading(state.theme(), title, frame, area);
+        return;
+    }
+    if state.triage.is_some() {
+        triage::render(state, frame, area);
         return;
     }
     match (state.screen, state.active_pane) {

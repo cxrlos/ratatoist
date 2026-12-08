@@ -18,7 +18,7 @@ use super::settings::Settings;
 use super::store::{Stamped, Store};
 use super::sync::OptimisticOp;
 use super::text_field::TextField;
-use super::triage::Triage;
+use super::triage::{ListId as TriageList, Triage};
 use super::undo::UndoEntry;
 use super::view::Lists;
 use crate::auth::Source;
@@ -191,6 +191,9 @@ pub struct State {
     pub selection: Selection,
     /// The triage under way, if any; it takes the screen while it lasts.
     pub triage: Option<Triage>,
+    /// Where triage was left on each list, for `T` to resume there; kept
+    /// for the session, never cached.
+    pub(crate) triage_places: HashMap<TriageList, Triage>,
     /// The filter list on screen, a saved filter's or a typed query's.
     pub filter_list: Option<FilterList>,
     /// The filter runs' numbering, each saved filter's last count and a
@@ -271,6 +274,7 @@ impl State {
             settings: Settings::default(),
             selection: Selection::default(),
             triage: None,
+            triage_places: HashMap::new(),
             filter_list: None,
             filter_runs: FilterRuns::default(),
             analytics: AnalyticsState::default(),

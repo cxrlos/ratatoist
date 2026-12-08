@@ -82,6 +82,18 @@ fn theme_saved(state: &mut State, slug: &str, result: Result<(), ThemeNotSaved>)
 }
 
 pub fn update(state: &mut State, event: Event) -> Update {
+    let watch = match event {
+        Event::EditorClosed { .. } => triage::watch_edit(state),
+        _ => None,
+    };
+    let mut update = apply(state, event);
+    update.redraw |= triage::settle(state, watch, &mut update.effects);
+    update.redraw |= triage::follow(state, &mut update.effects);
+    update
+}
+
+/// Applies one event; [`update`] then keeps triage in step with it.
+fn apply(state: &mut State, event: Event) -> Update {
     let mut effects = Vec::new();
     match event {
         Event::Start if state.load_error.is_some() => Update::default(),
@@ -458,8 +470,11 @@ fn press(state: &mut State, key: Key) -> Update {
 /// exist yet change nothing and ask for no redraw.
 pub fn perform(state: &mut State, action: Action) -> Update {
     let mut effects = Vec::new();
-    let redraw = state.perform(action, &mut effects);
+    let watch = triage::watch(state, action);
+    let mut redraw = state.perform(action, &mut effects);
     selection::follow_list(state);
+    redraw |= triage::settle(state, watch, &mut effects);
+    redraw |= triage::follow(state, &mut effects);
     Update { redraw, effects }
 }
 
@@ -595,9 +610,9 @@ impl State {
             Action::StartSelection => selection::start(self),
             Action::ToggleMark => selection::toggle_mark(self),
             Action::ClearSelection => selection::clear(self),
-            Action::StartTriage => triage::start(self),
-            Action::NextTask => triage::step(self, true),
-            Action::PreviousTask => triage::step(self, false),
+            Action::StartTriage => triage::start(self, effects),
+            Action::NextTask => triage::step(self, true, effects),
+            Action::PreviousTask => triage::step(self, false, effects),
             Action::ShowActivity => activity::show(self, effects),
             Action::LoadOlderActivity => activity::load_older(self, effects),
         }

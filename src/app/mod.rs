@@ -82,7 +82,10 @@ pub use state::{
 pub use store::{Keyed, Merged, Stamped, Store, Table};
 pub use sync::command_request;
 pub use text_field::TextField;
-pub use triage::{Triage, can_start_triage, can_step as can_step_triage};
+pub use triage::{
+    Tally, Triage, can_start_triage, can_step as can_step_triage,
+    can_step_back as can_step_back_triage, card_task as triage_card_task, tally as triage_tally,
+};
 pub use undo::can_undo;
 pub use upcoming::can_move_week;
 pub use update::{Update, perform, update};

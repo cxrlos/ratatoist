@@ -38,6 +38,11 @@ const SNAPSHOTS: &[(&str, &str, &str)] = &[
         "frame__analytics_at_80x24",
     ),
     (
+        "Triage",
+        "triage__a_card_with_a_description_and_comments_at_120x36",
+        "triage__a_card_with_a_description_and_comments_at_80x24",
+    ),
+    (
         "Activity",
         "activity__activity_overlay_at_120x36",
         "activity__activity_overlay_at_80x24",

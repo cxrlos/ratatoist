@@ -104,6 +104,18 @@ fn section_name<'a>(state: &'a State, task: &'a Task) -> Option<&'a str> {
 }
 
 /// Every line of `task`'s detail wrapped to `width` columns, with
+/// `editing`'s input in place of the field it edits, and the line the input
+/// is on: what triage's card shows.
+pub fn lines(
+    state: &State,
+    task: &Task,
+    width: u16,
+    editing: Option<&Prompt>,
+) -> (Vec<Line<'static>>, Option<usize>) {
+    build(state, task, width, editing)
+}
+
+/// Every line of `task`'s detail wrapped to `width` columns, with
 /// `editing`'s input in place of the field it edits; also the line the
 /// input is on.
 fn build(
