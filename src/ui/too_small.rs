@@ -3,7 +3,7 @@
 //! or the close key while an overlay takes the keys.
 
 use ratatui::Frame;
-use ratatui::layout::{Alignment, Constraint, Layout, Rect};
+use ratatui::layout::{Alignment, Rect};
 use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 
@@ -14,8 +14,6 @@ use crate::app::{Action, State};
 pub fn render(state: &State, frame: &mut Frame, area: Rect) {
     let theme = state.theme();
     let room = usize::from(area.width);
-    let [message_area, quit_area] =
-        Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(area);
     let lines = vec![
         Line::styled(text::fit("Terminal too small", room), style::error(theme)),
         Line::styled(
@@ -29,15 +27,20 @@ pub fn render(state: &State, frame: &mut Frame, area: Rect) {
             style::muted(theme),
         ),
     ];
+    let above_quit = area.height.saturating_sub(1);
     let shown = u16::try_from(lines.len())
         .unwrap_or(u16::MAX)
-        .min(message_area.height);
-    let [_, message_area, _] = Layout::vertical([
-        Constraint::Fill(1),
-        Constraint::Length(shown),
-        Constraint::Fill(1),
-    ])
-    .areas(message_area);
+        .min(above_quit);
+    let message_area = Rect {
+        y: area.y + (above_quit - shown).div_ceil(2),
+        height: shown,
+        ..area
+    };
+    let quit_area = Rect {
+        y: area.y + above_quit,
+        height: area.height.min(1),
+        ..area
+    };
     frame.render_widget(
         Paragraph::new(lines).alignment(Alignment::Center),
         message_area,
