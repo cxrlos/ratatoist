@@ -36,12 +36,15 @@ struct ListId {
     /// The filter list's saved filter and title, never its results, so a
     /// query running again keeps the marks.
     filter: Option<(Option<String>, String)>,
+    /// Upcoming's week, so `]` and `[` show another list.
+    week: u16,
 }
 
 impl ListId {
     fn of(state: &State) -> Self {
         Self {
             screen: state.screen,
+            week: state.upcoming_week,
             browsing: state.active_pane == Pane::Browse,
             project: state.list_project().map(|project| project.id.clone()),
             label: state.opened_label.clone(),

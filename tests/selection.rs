@@ -260,6 +260,19 @@ fn showing_another_screen_drops_the_marks() {
 fn a_full_sync_drops_the_marks_and_a_deleted_task_its_own() {
     let mut app = demo();
     mark(&mut app, &["t-plumber", "t-library"]);
+#[test]
+fn showing_another_week_of_upcoming_drops_the_marks() {
+    let mut app = demo();
+    keys(&mut app, "3");
+    keys(&mut app, "V");
+    assert_eq!(app.state().selection.len(), 1);
+
+    keys(&mut app, "]");
+
+    assert_eq!(app.state().upcoming_week, 1);
+    assert!(app.state().selection.is_empty());
+}
+
 
     let delta = json!({
         "full_sync": false,
