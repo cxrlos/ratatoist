@@ -32,7 +32,7 @@ pub fn tmux_problem() -> Option<String> {
     tmux_refusal(&String::from_utf8_lossy(&output.stdout))
 }
 
-/// What to tell the viewer when tmux's `set-clipboard` is `set_clipboard`.
+/// What to tell the user when tmux's `set-clipboard` is `set_clipboard`.
 fn tmux_refusal(set_clipboard: &str) -> Option<String> {
     match set_clipboard.trim() {
         "on" | "" => None,
