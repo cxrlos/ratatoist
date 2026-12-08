@@ -323,8 +323,8 @@ impl<'t> Renderer<'t> {
                 continue;
             }
             let mut out = Output::new(self.width, prefix, &rest);
-            for c in expand_tabs(line).chars() {
-                out.push_char(c, style);
+            for unit in text::clusters(&expand_tabs(line)) {
+                out.push(unit, style);
             }
             self.lines.extend(out.finish());
         }
@@ -386,14 +386,15 @@ const TAB_STOP: usize = 4;
 fn expand_tabs(line: &str) -> String {
     let mut expanded = String::with_capacity(line.len());
     let mut column = 0;
-    for c in line.chars() {
-        if c == '\t' {
+    for unit in text::clusters(line) {
+        if let Some(after) = unit.strip_prefix('\t') {
             let spaces = TAB_STOP - column % TAB_STOP;
             expanded.extend(std::iter::repeat_n(' ', spaces));
+            expanded.push_str(after);
             column += spaces;
         } else {
-            expanded.push(c);
-            column += text::char_width(c);
+            expanded.push_str(unit);
+            column += text::width(unit);
         }
     }
     expanded
@@ -406,16 +407,17 @@ fn to_spans(pieces: Vec<(String, Style)>) -> Vec<Span<'static>> {
         .collect()
 }
 
-/// A word, a run of spaces or a line break, as the wrapper sees it.
-enum Token {
-    Word(Vec<(char, Style)>),
-    Space(Vec<(char, Style)>),
+/// A word, a run of spaces or a line break, as the wrapper sees it, in the
+/// units `text::clusters` gives.
+enum Token<'s> {
+    Word(Vec<(&'s str, Style)>),
+    Space(Vec<(&'s str, Style)>),
     Break,
 }
 
-/// Splits `segments` into words and spaces. Each wide character is a word of
-/// its own, since CJK text breaks between any two characters.
-fn tokens(segments: &[Segment]) -> Vec<Token> {
+/// Splits `segments` into words and spaces. Each wide unit is a word of its
+/// own, since CJK text breaks between any two characters.
+fn tokens(segments: &[Segment]) -> Vec<Token<'_>> {
     let mut tokens = Vec::new();
     for segment in segments {
         let (text, style) = match segment {
@@ -425,20 +427,20 @@ fn tokens(segments: &[Segment]) -> Vec<Token> {
             }
             Segment::Text(text, style) => (text, *style),
         };
-        for c in text.chars() {
-            if c == '\n' {
+        for unit in text::clusters(text) {
+            if unit.starts_with('\n') {
                 tokens.push(Token::Break);
-            } else if c.is_whitespace() {
+            } else if unit.starts_with(char::is_whitespace) {
                 match tokens.last_mut() {
-                    Some(Token::Space(chars)) => chars.push((' ', style)),
-                    _ => tokens.push(Token::Space(vec![(' ', style)])),
+                    Some(Token::Space(units)) => units.push((" ", style)),
+                    _ => tokens.push(Token::Space(vec![(" ", style)])),
                 }
-            } else if text::char_width(c) > 1 {
-                tokens.push(Token::Word(vec![(c, style)]));
+            } else if text::width(unit) > 1 {
+                tokens.push(Token::Word(vec![(unit, style)]));
             } else {
                 match tokens.last_mut() {
-                    Some(Token::Word(chars)) if !is_wide(chars) => chars.push((c, style)),
-                    _ => tokens.push(Token::Word(vec![(c, style)])),
+                    Some(Token::Word(units)) if !is_wide(units) => units.push((unit, style)),
+                    _ => tokens.push(Token::Word(vec![(unit, style)])),
                 }
             }
         }
@@ -449,12 +451,12 @@ fn tokens(segments: &[Segment]) -> Vec<Token> {
     tokens
 }
 
-fn is_wide(chars: &[(char, Style)]) -> bool {
-    chars.first().is_some_and(|(c, _)| text::char_width(*c) > 1)
+fn is_wide(units: &[(&str, Style)]) -> bool {
+    units.first().is_some_and(|(unit, _)| text::width(unit) > 1)
 }
 
-fn chars_width(chars: &[(char, Style)]) -> usize {
-    chars.iter().map(|(c, _)| text::char_width(*c)).sum()
+fn units_width(units: &[(&str, Style)]) -> usize {
+    units.iter().map(|(unit, _)| text::width(unit)).sum()
 }
 
 fn layout(
@@ -464,31 +466,31 @@ fn layout(
     rest: &[(String, Style)],
 ) -> Vec<Line<'static>> {
     let mut out = Output::new(width, first, rest);
-    let mut space: Vec<(char, Style)> = Vec::new();
+    let mut space: Vec<(&str, Style)> = Vec::new();
     for token in tokens(segments) {
         match token {
             Token::Break => {
                 out.new_line();
                 space.clear();
             }
-            Token::Space(chars) => {
+            Token::Space(units) => {
                 if !out.at_start {
-                    space = chars;
+                    space = units;
                 }
             }
-            Token::Word(chars) => {
-                let word = chars_width(&chars);
-                let gap = chars_width(&space);
+            Token::Word(units) => {
+                let word = units_width(&units);
+                let gap = units_width(&space);
                 if !out.at_start && out.used + gap + word > width {
                     out.new_line();
                 } else if !out.at_start {
-                    for (c, style) in space.drain(..) {
-                        out.push_char(c, style);
+                    for (unit, style) in space.drain(..) {
+                        out.push(unit, style);
                     }
                 }
                 space.clear();
-                for (c, style) in chars {
-                    out.push_char(c, style);
+                for (unit, style) in units {
+                    out.push(unit, style);
                 }
             }
         }
@@ -527,16 +529,16 @@ impl<'r> Output<'r> {
         self.at_start = true;
     }
 
-    /// Adds `c`, starting a new line first if it does not fit. A line holds
-    /// at least one character, however narrow the width.
-    fn push_char(&mut self, c: char, style: Style) {
-        let width = text::char_width(c);
+    /// Adds `unit`, one of `text::clusters`, starting a new line first if it
+    /// does not fit. A line holds at least one unit, however narrow the width.
+    fn push(&mut self, unit: &str, style: Style) {
+        let width = text::width(unit);
         if !self.at_start && self.used + width > self.width {
             self.new_line();
         }
         match self.line.last_mut() {
-            Some((text, last)) if *last == style && !self.at_start => text.push(c),
-            _ => self.line.push((c.to_string(), style)),
+            Some((text, last)) if *last == style && !self.at_start => text.push_str(unit),
+            _ => self.line.push((unit.to_owned(), style)),
         }
         self.used += width;
         self.at_start = false;
@@ -731,6 +733,15 @@ mod tests {
             style_of(&lines, " (https://x.example)"),
             theme.markdown_url()
         );
+    }
+
+    #[test]
+    fn an_emoji_with_a_variation_selector_wraps_whole_and_is_never_cut() {
+        assert_eq!(rendered("aaaa ☺️", 6), ["aaaa", "☺️"]);
+        assert_eq!(rendered("aaaa ☺️ bb", 6), ["aaaa", "☺️ bb"]);
+        assert_eq!(rendered("aaaa ❤️ bb", 6), ["aaaa", "❤️ bb"]);
+        assert_eq!(rendered("✔️✔️✔️", 4), ["✔️✔️", "✔️"]);
+        assert_eq!(rendered("```\nab✔️\n```", 5), ["  ab", "  ✔️"]);
     }
 
     #[test]
