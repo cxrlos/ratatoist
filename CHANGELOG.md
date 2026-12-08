@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0](https://github.com/cxrlos/ratatoist/compare/v0.10.0...v0.11.0) - 2026-12-08
+
+### Added
+
+- Descriptions and comments render their Markdown: headings, bold,
+italic, ~~strikethrough~~, `code` and code blocks, quotes, lists and
+links (shown with their URL). A single line break stays a line break, as
+in Todoist.
+- `o` opens the focused task in Todoist's web app, or the focused
+project on the Projects screen. `yu` copies its link, `yt` its text and
+`ym` a Markdown link, through your terminal (OSC 52), so copying works
+over SSH; inside tmux, ratatoist tells you when `set -s set-clipboard
+on` is missing.
+- Shell completions and a man page: `ratatoist completions
+bash|zsh|fish` prints the script, and release archives carry the scripts
+and `man ratatoist` under `completions/` and `man/`.
+- Nix: `nix run github:cxrlos/ratatoist` (builds `main`).
+- Triage's card scrolls: `C-e`/`C-y` a row and `C-d`/`C-u` half a page,
+so Activity and Details are reachable on small terminals.
+- Filters & labels shows each saved filter's task count without opening
+it, and keeps the counts current as your tasks change.
+- Filter queries are sent in your Todoist language, so `F` understands
+queries written in it.
+- Below 40x10 ratatoist says the terminal is too small instead of
+drawing a broken screen; `q` still quits.
+- The cache format changed, so the first start after upgrading runs one
+full sync.
+
 ## [0.10.0](https://github.com/cxrlos/ratatoist/compare/v0.9.0...v0.10.0) - 2026-12-08
 
 ### Added
