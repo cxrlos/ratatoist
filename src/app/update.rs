@@ -500,6 +500,9 @@ impl State {
                 if shown && screen == Screen::Analytics {
                     analytics::shown(self, effects);
                 }
+                if shown && screen == Screen::Labels {
+                    filters::refresh_counts(self, effects);
+                }
                 shown
             }
             // Logged out or with a rejected token there is nothing to sync,
@@ -529,7 +532,11 @@ impl State {
             Action::ShowReleaseNotes => release::show_notes(self, effects),
             Action::Confirm => confirm::confirm(self, effects),
             Action::Decline => confirm::decline(self),
-            Action::Close => self.close(),
+            Action::Close => {
+                let closed = self.close();
+                filters::refresh_counts(self, effects);
+                closed
+            }
             Action::ScrollDown if matches!(self.top_modal(), Some(Modal::Activity(_))) => {
                 activity::scroll_down(self, effects)
             }

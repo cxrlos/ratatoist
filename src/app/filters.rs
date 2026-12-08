@@ -6,13 +6,18 @@
 //! one request, listed as one group in the order typed. The answers live in
 //! [`State`] only: each run has a sequence number, and an answer for an
 //! older run is dropped.
+//!
+//! Showing Filters & labels counts every saved filter that is not frozen
+//! under a run of its own, opening nothing. A count goes stale when the
+//! store's tasks change, and runs again when the filter rows next show
+//! (the tab, or Esc back from a list), or at once while they show.
 
 use std::collections::{HashMap, HashSet};
 
 use super::failure::Failure;
 use super::modal::Modal;
 use super::prompt::{Prompt, PromptField};
-use super::state::{Pane, Screen};
+use super::state::{Pane, Screen, SyncHealth};
 use super::text_field::TextField;
 use super::{Effect, ListFilter, State};
 use crate::todoist::ClientError;
@@ -67,14 +72,29 @@ impl FilterList {
 }
 
 /// What filter runs leave behind: the last run's number, each saved
-/// filter's last count, and a typed query waiting for its answers while
-/// the prompt stays open.
+/// filter's last count, the counts being taken, and a typed query waiting
+/// for its answers while the prompt stays open.
 #[derive(Debug, Clone, Default)]
 pub struct FilterRuns {
     last_seq: u64,
     /// The size of each saved filter's last list, by filter id.
     pub counts: HashMap<String, usize>,
     pending: Option<FilterList>,
+    /// Moves on each time the store's tasks change, so a count taken
+    /// before is stale.
+    epoch: u64,
+    /// The epoch and query of each saved filter's latest count, by id.
+    counted: HashMap<String, (u64, String)>,
+    /// The counts waiting for answers, by run number.
+    counting: HashMap<u64, CountRun>,
+}
+
+/// One saved filter being counted: the task ids each part answered.
+#[derive(Debug, Clone)]
+struct CountRun {
+    filter_id: String,
+    name: String,
+    parts: Vec<Option<Vec<String>>>,
 }
 
 /// `query` split on its top-level commas: those outside parentheses and
@@ -169,11 +189,119 @@ impl State {
     }
 }
 
-/// Runs the filter list on screen again when the store's tasks changed
-/// since their stamp was `tasks_before`, keeping what it shows until the
-/// answers come.
+/// When the store's tasks changed since their stamp was `tasks_before`,
+/// marks every count stale and runs the filter list on screen again,
+/// keeping what it shows until the answers come; then counts what
+/// Filters & labels lacks while it shows.
 pub(crate) fn store_changed(state: &mut State, tasks_before: u64, effects: &mut Vec<Effect>) {
-    if state.store.tasks.stamp() == tasks_before || state.shown_filter_list().is_none() {
+    if state.store.tasks.stamp() != tasks_before {
+        state.filter_runs.epoch += 1;
+        rerun_shown(state, effects);
+    }
+    refresh_counts(state, effects);
+}
+
+/// Whether saved filters can be counted: after a sync succeeded, while
+/// the tasks can load and Todoist can be reached.
+fn can_count(state: &State) -> bool {
+    state.account_loaded()
+        && state.last_sync_at.is_some()
+        && state.sync_health != SyncHealth::Offline
+}
+
+/// While Filters & labels shows its rows, counts each saved filter that
+/// is not frozen and has no count of the store's tasks as they are, one
+/// run per filter.
+pub(crate) fn refresh_counts(state: &mut State, effects: &mut Vec<Effect>) {
+    let rows_shown = state.screen == Screen::Labels && state.active_pane == Pane::Browse;
+    if !rows_shown || !can_count(state) {
+        return;
+    }
+    let epoch = state.filter_runs.epoch;
+    let due: Vec<(String, String, String)> = state
+        .filter_rows()
+        .into_iter()
+        .filter(|row| !row.frozen)
+        .filter_map(|row| {
+            let query = state.store.filters.by_id(&row.id)?.query.clone();
+            let fresh = state.filter_runs.counted.get(&row.id) == Some(&(epoch, query.clone()));
+            (!fresh).then_some((row.id, row.name, query))
+        })
+        .collect();
+    for (id, name, query) in due {
+        let runs = &mut state.filter_runs;
+        runs.counted.insert(id.clone(), (epoch, query.clone()));
+        runs.counting.retain(|_, run| run.filter_id != id);
+        let parts = split_query(&query);
+        if parts.is_empty() {
+            continue;
+        }
+        let seq = next_seq(state);
+        for (part, query) in parts.iter().enumerate() {
+            effects.push(Effect::FetchFilter {
+                seq,
+                part,
+                query: query.clone(),
+                lang: state.store.user_lang.clone(),
+            });
+        }
+        state.filter_runs.counting.insert(
+            seq,
+            CountRun {
+                filter_id: id,
+                name,
+                parts: vec![None; parts.len()],
+            },
+        );
+    }
+}
+
+/// Takes the answer to part `part` of count run `seq`: the count once
+/// every part answered; a failure logged, a refusal leaving the count
+/// blank and a network failure counting again on the next showing.
+fn count_loaded(
+    state: &mut State,
+    seq: u64,
+    part: usize,
+    result: Result<Vec<Task>, ClientError>,
+) -> bool {
+    let runs = &mut state.filter_runs;
+    let tasks = match result {
+        Ok(tasks) => tasks,
+        Err(error) => {
+            let Some(run) = runs.counting.remove(&seq) else {
+                return false;
+            };
+            if rejection(&error).is_some() {
+                runs.counts.remove(&run.filter_id);
+            } else if matches!(error, ClientError::Network(_)) {
+                runs.counted.remove(&run.filter_id);
+            }
+            let action = format!("count filter \"{}\"", run.name);
+            state.log_failure(Failure::from_client(action, &error, &state.now));
+            return true;
+        }
+    };
+    let Some(run) = runs.counting.get_mut(&seq) else {
+        return false;
+    };
+    if let Some(entry) = run.parts.get_mut(part) {
+        *entry = Some(tasks.into_iter().map(|task| task.id).collect());
+    }
+    if run.parts.iter().any(Option::is_none) {
+        return false;
+    }
+    let Some(run) = runs.counting.remove(&seq) else {
+        return false;
+    };
+    let ids: HashSet<String> = run.parts.into_iter().flatten().flatten().collect();
+    runs.counts.insert(run.filter_id, ids.len());
+    true
+}
+
+/// Runs the filter list on screen again under a new run number.
+fn rerun_shown(state: &mut State, effects: &mut Vec<Effect>) {
+    if state.shown_filter_list().is_none() {
         return;
     }
     let seq = next_seq(state);
@@ -199,6 +327,9 @@ pub(crate) fn results_loaded(
     part: usize,
     result: Result<Vec<Task>, ClientError>,
 ) -> bool {
+    if state.filter_runs.counting.contains_key(&seq) {
+        return count_loaded(state, seq, part, result);
+    }
     if state
         .filter_runs
         .pending
