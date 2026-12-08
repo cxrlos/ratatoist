@@ -1,0 +1,5 @@
+---
+source: tests/too_small.rs
+expression: "demo_at(1, 1).backend()"
+---
+"…"
