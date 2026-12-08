@@ -77,6 +77,10 @@ fn press(code: KeyCode) -> Event {
     Event::Key(KeyEvent::new(code, KeyModifiers::NONE))
 }
 
+fn ctrl(c: char) -> Event {
+    Event::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL))
+}
+
 fn send(app: &mut App<TestBackend>, events: impl IntoIterator<Item = Event>) -> Vec<Effect> {
     events
         .into_iter()
@@ -257,10 +261,6 @@ fn showing_another_screen_drops_the_marks() {
 }
 
 #[test]
-fn a_full_sync_drops_the_marks_and_a_deleted_task_its_own() {
-    let mut app = demo();
-    mark(&mut app, &["t-plumber", "t-library"]);
-#[test]
 fn showing_another_week_of_upcoming_drops_the_marks() {
     let mut app = demo();
     keys(&mut app, "3");
@@ -273,6 +273,10 @@ fn showing_another_week_of_upcoming_drops_the_marks() {
     assert!(app.state().selection.is_empty());
 }
 
+#[test]
+fn a_full_sync_drops_the_marks_and_a_deleted_task_its_own() {
+    let mut app = demo();
+    mark(&mut app, &["t-plumber", "t-library"]);
 
     let delta = json!({
         "full_sync": false,
@@ -700,4 +704,58 @@ fn reopening_a_marked_parent_and_subtask_sends_one_command_each_and_one_u_closes
     closed.sort_unstable();
     closed.dedup();
     assert_eq!(closed.len(), undone[0].len());
+}
+
+#[test]
+fn opening_another_list_on_the_same_screen_drops_the_marks() {
+    let mut app = demo();
+    keys(&mut app, "4");
+    send(&mut app, [press(KeyCode::Enter)]);
+    let first = app.state().list_title();
+    keys(&mut app, "V");
+    assert_eq!(app.state().selection.len(), 1);
+
+    send(&mut app, [ctrl('k')]);
+    keys(&mut app, "Kitchen renovation");
+    send(&mut app, [press(KeyCode::Enter)]);
+
+    assert_eq!(app.state().list_title(), "Kitchen renovation");
+    assert_ne!(first, "Kitchen renovation");
+    assert!(app.state().selection.is_empty());
+}
+
+#[test]
+fn a_priority_for_a_hundred_and_fifty_marked_tasks_goes_in_two_flushes_and_one_u_undoes_it() {
+    let mut app = app_at(many(150), 120, 36);
+    keys(&mut app, "V");
+    for _ in 1..150 {
+        keys(&mut app, "j ");
+    }
+    assert_eq!(app.state().selection.len(), 150);
+
+    keys(&mut app, "p");
+    let sent = flushes(&keys(&mut app, "1"));
+
+    let sizes: Vec<usize> = sent.iter().map(Vec::len).collect();
+    assert_eq!(sizes, [100, 50]);
+    assert!(sent.iter().flatten().all(|command| {
+        command.r#type == "item_update" && command.args["priority"] == json!(4)
+    }));
+    assert_eq!(task(&app, "t-149").priority, 4);
+    for flush in &sent {
+        app.handle(answer(flush, &[])).unwrap();
+    }
+
+    let undone = flushes(&keys(&mut app, "u"));
+
+    let sizes: Vec<usize> = undone.iter().map(Vec::len).collect();
+    assert_eq!(sizes, [100, 50]);
+    assert!(
+        undone
+            .iter()
+            .flatten()
+            .all(|command| command.args["priority"] == json!(1))
+    );
+    assert_eq!(task(&app, "t-0").priority, 1);
+    assert_eq!(task(&app, "t-149").priority, 1);
 }

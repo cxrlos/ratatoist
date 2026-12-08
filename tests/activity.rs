@@ -503,3 +503,55 @@ fn a_cache_dropped_for_another_user_drops_every_activity_log() {
     assert!(app.state().activity.log(&project).is_none());
     assert_eq!(app.state().modals, []);
 }
+
+/// Every project but the Inbox and Home renamed to a run of wide
+/// characters, every other one a column further right, so some wide
+/// character straddles any column of the tree.
+fn wide_project_names(body: &mut Value) {
+    let projects = body["projects"].as_array_mut().unwrap();
+    for (n, project) in projects
+        .iter_mut()
+        .filter(|project| project["inbox_project"] != json!(true) && project["id"] != "p-home")
+        .enumerate()
+    {
+        let lead = if n % 2 == 0 { "" } else { "a" };
+        project["name"] = json!(format!("{lead}{}", "庭".repeat(40)));
+    }
+}
+
+#[test]
+fn the_activity_overlay_blanks_a_wide_character_under_its_left_border() {
+    let mut app = demo_with(120, 24, wide_project_names);
+    let opened = send(&mut app, [key('4'), key('A')]);
+    answer_with(&mut app, &opened, page(json!([]), None));
+    // Drawn in one frame: `TestBackend` keeps the halves of wide
+    // characters that earlier frames wrote.
+    let app = App::new(TestBackend::new(120, 24), app.state().clone()).unwrap();
+    let buffer = app.backend().buffer();
+    let symbol = |x: u16, y: u16| buffer[(x, y)].symbol().to_owned();
+    let top = (0..buffer.area.height)
+        .find(|&y| {
+            (0..buffer.area.width)
+                .map(|x| symbol(x, y))
+                .collect::<String>()
+                .contains("Activity ·")
+        })
+        .expect("the overlay shows");
+    let left = (1..buffer.area.width)
+        .find(|&x| ["┌", "╭"].contains(&symbol(x, top).as_str()))
+        .unwrap_or_else(|| panic!("no top-left corner\n{}", screen(&app)));
+    let bottom = (top..buffer.area.height)
+        .find(|&y| ["└", "╰"].contains(&symbol(left, y).as_str()))
+        .expect("the overlay's bottom-left corner");
+
+    for y in top..=bottom {
+        assert!(
+            ratatoist::ui::text::width(&symbol(left - 1, y)) <= 1,
+            "row {y}: {:?} spills into the border",
+            symbol(left - 1, y)
+        );
+    }
+    for y in top + 1..bottom {
+        assert_eq!(symbol(left, y), "│", "row {y}");
+    }
+}

@@ -12,10 +12,10 @@ use ratatoist::app::{
     App, Effect, Event, Modal, Pane, Screen, State, triage_card_task, triage_tally,
 };
 use ratatoist::runtime::{UiSettings, initial_state_from};
-use ratatoist::todoist::TodoistClient;
 use ratatoist::todoist::demo::{self, DemoClient};
 use ratatoist::todoist::model::Task;
 use ratatoist::todoist::sync::{SyncCommand, SyncResponse};
+use ratatoist::todoist::{ActivityObject, ActivityQuery, TodoistClient};
 use ratatui::backend::TestBackend;
 use serde_json::{Value, json};
 
@@ -511,6 +511,146 @@ fn opening_a_card_loads_its_comments_and_activity() {
     ));
 }
 
+/// The activity logs `effects` ask for, by task id.
+fn activity_asked(effects: &[Effect]) -> Vec<String> {
+    effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::FetchActivity(ActivityQuery {
+                object: ActivityObject::Task(id),
+                cursor: None,
+            }) => Some(id.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_card_loads_its_task_s_activity() {
+    let mut app = demo();
+    let ids = open_ids(&app);
+
+    let effects = keys(&mut app, "T");
+    assert_eq!(activity_asked(&effects), [ids[0].clone()]);
+
+    let effects = keys(&mut app, "j");
+    assert_eq!(activity_asked(&effects), [ids[1].clone()]);
+}
+
+/// Feeds the app what `client` answers to each filter request of `effects`.
+async fn answer_filters(app: &mut App<TestBackend>, client: &DemoClient, effects: &[Effect]) {
+    for effect in effects {
+        if let Effect::FetchFilter { seq, part, query } = effect {
+            let result = client.filter_tasks(query).await;
+            send(
+                app,
+                [Event::FilterResults {
+                    seq: *seq,
+                    part: *part,
+                    result,
+                }],
+            );
+        }
+    }
+}
+
+/// Moves the focus on Projects or Filters & labels to the row `name`.
+fn focus_row(app: &mut App<TestBackend>, name: &str) {
+    for _ in 0..40 {
+        if shows_focused_row(app, name) {
+            return;
+        }
+        keys(app, "j");
+    }
+    panic!("no row {name}");
+}
+
+#[tokio::test]
+async fn t_opens_triage_on_a_saved_filter() {
+    let client: DemoClient = demo::client(&now());
+    let mut app = demo();
+    keys(&mut app, "5");
+    focus_row(&mut app, "Calls and errands");
+    let effects = send(&mut app, [press(KeyCode::Enter)]);
+    answer_filters(&mut app, &client, &effects).await;
+    let ids = open_ids(&app);
+    assert!(!ids.is_empty());
+
+    keys(&mut app, "T");
+
+    let triage = app.state().triage.as_ref().expect("triage started");
+    assert_eq!(triage.title(), "Calls and errands");
+    assert_eq!(triage.task_ids(), ids.as_slice());
+}
+
+#[test]
+fn triage_leaves_out_the_subtasks_of_a_folded_task() {
+    let mut app = demo();
+    keys(&mut app, "4");
+    focus_row(&mut app, "Kitchen renovation");
+    send(&mut app, [press(KeyCode::Enter)]);
+    keys(&mut app, "gg");
+    assert_eq!(focused_id(&app), "t-tiles");
+    assert!(open_ids(&app).contains(&"t-samples".to_owned()));
+    keys(&mut app, " ");
+    let ids = open_ids(&app);
+    assert!(!ids.contains(&"t-samples".to_owned()), "{ids:?}");
+
+    keys(&mut app, "T");
+
+    let triage = app.state().triage.as_ref().expect("triage started");
+    assert_eq!(triage.task_ids(), ids.as_slice());
+}
+
+#[test]
+fn tt_and_a_due_date_step_on_and_count_as_moved() {
+    let mut app = demo();
+    let ids = open_ids(&app);
+    keys(&mut app, "T");
+    // The first task is due today already, so `tt` would change nothing.
+    keys(&mut app, "j");
+
+    let sent = commands(&keys(&mut app, "tt"));
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].args["id"], json!(ids[1]));
+    assert_eq!(card(&app).as_deref(), Some(ids[2].as_str()));
+
+    keys(&mut app, "d");
+    assert!(matches!(app.state().top_modal(), Some(Modal::Prompt(_))));
+    let sent = commands(&send(
+        &mut app,
+        "next friday"
+            .chars()
+            .map(key)
+            .chain([press(KeyCode::Enter)]),
+    ));
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].args["id"], json!(ids[2]));
+    assert_eq!(sent[0].args["due_string"], json!("next friday"));
+    assert_eq!(card(&app).as_deref(), Some(ids[3].as_str()));
+    assert_eq!(counts(&app), (0, 2, 1));
+}
+
+#[test]
+fn esc_from_the_end_card_returns_to_the_list_and_t_starts_afresh() {
+    let mut app = demo();
+    let ids = open_ids(&app);
+    keys(&mut app, "T");
+    for _ in 0..ids.len() {
+        keys(&mut app, "j");
+    }
+    assert!(app.state().triage.as_ref().unwrap().is_done());
+
+    send(&mut app, [press(KeyCode::Esc)]);
+
+    assert!(app.state().triage.is_none());
+    assert_eq!(app.state().active_pane, Pane::Tasks);
+    assert_eq!(focused_id(&app), ids[ids.len() - 1]);
+    keys(&mut app, "T");
+    assert_eq!(card(&app).as_deref(), Some(ids[0].as_str()));
+    assert_eq!(counts(&app), (0, 0, 0));
+}
+
 #[test]
 fn t_is_muted_while_tasks_are_marked() {
     let mut app = demo();
@@ -519,6 +659,22 @@ fn t_is_muted_while_tasks_are_marked() {
     keys(&mut app, "T");
 
     assert!(app.state().triage.is_none());
+}
+
+#[test]
+fn t_from_a_list_s_detail_starts_triage_on_that_list() {
+    for (columns, rows) in [(120, 36), (80, 24)] {
+        let mut app = demo_at(columns, rows);
+        let ids = open_ids(&app);
+        send(&mut app, [press(KeyCode::Enter)]);
+        assert_eq!(app.state().active_pane, Pane::Detail);
+
+        keys(&mut app, "T");
+
+        let triage = app.state().triage.as_ref().expect("triage started");
+        assert_eq!(triage.task_ids(), ids.as_slice());
+        assert_eq!(card(&app).as_deref(), Some(ids[0].as_str()));
+    }
 }
 
 #[test]
@@ -661,22 +817,6 @@ fn r_ends_triage_and_forgets_every_kept_place() {
 #[test]
 fn a_cache_dropped_for_another_user_ends_triage_and_forgets_every_kept_place() {
     let mut app = cached_for_someone_else();
-#[test]
-fn t_from_a_list_s_detail_starts_triage_on_that_list() {
-    for (columns, rows) in [(120, 36), (80, 24)] {
-        let mut app = demo_at(columns, rows);
-        let ids = open_ids(&app);
-        send(&mut app, [press(KeyCode::Enter)]);
-        assert_eq!(app.state().active_pane, Pane::Detail);
-
-        keys(&mut app, "T");
-
-        let triage = app.state().triage.as_ref().expect("triage started");
-        assert_eq!(triage.task_ids(), ids.as_slice());
-        assert_eq!(card(&app).as_deref(), Some(ids[0].as_str()));
-    }
-}
-
     let ids = open_ids(&app);
     keys(&mut app, "Tj");
     send(&mut app, [press(KeyCode::Esc)]);

@@ -677,6 +677,29 @@ mod screen {
     }
 
     #[test]
+    fn k_and_ctrl_u_scroll_back_up_and_stop_at_the_top() {
+        let mut app = loaded_at(80, 24);
+        let top = rows(&app);
+        send(&mut app, [key('G')]);
+        let bottom = rows(&app);
+
+        send(&mut app, [key('k')]);
+        let one_up = rows(&app);
+        send(&mut app, [ctrl('u')]);
+        let half_up = rows(&app);
+        send(&mut app, (0..20).map(|_| ctrl('u')));
+        let back = rows(&app);
+        send(&mut app, [key('k')]);
+        let past = rows(&app);
+
+        assert_ne!(bottom, top);
+        assert_ne!(one_up, bottom);
+        assert_ne!(half_up, one_up);
+        assert_eq!(back, top);
+        assert_eq!(past, top);
+    }
+
+    #[test]
     fn karma_off_says_so_in_place_of_the_score() {
         let mut app = app_at(120, 36);
         send(&mut app, [key('6')]);
