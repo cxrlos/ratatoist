@@ -32,8 +32,6 @@
       "creator_uid": "1000001",
       "role": "CREATOR",
       "description": "",
-      "workspace_id": null,
-      "folder_id": null,
       "can_assign_tasks": false
     },
     {
@@ -54,8 +52,6 @@
       "creator_uid": "1000001",
       "role": "CREATOR",
       "description": "Beds, compost and the shed",
-      "workspace_id": null,
-      "folder_id": null,
       "can_assign_tasks": true
     },
     {
@@ -66,7 +62,6 @@
       "child_order": 0,
       "is_shared": true,
       "is_favorite": false,
-      "inbox_project": false,
       "is_archived": false,
       "is_deleted": false,
       "is_collapsed": false,
