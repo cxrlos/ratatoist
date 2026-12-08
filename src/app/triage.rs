@@ -277,6 +277,13 @@ pub(crate) fn leave(state: &mut State) -> bool {
     true
 }
 
+/// Ends triage and forgets every kept place, as `R` and a cache dropped for
+/// another user do.
+pub(crate) fn clear(state: &mut State) {
+    state.triage = None;
+    state.triage_places.clear();
+}
+
 /// The place of the card's task, or the first one after it, that is still
 /// there, or the end.
 fn first_present(state: &State, triage: &Triage) -> usize {

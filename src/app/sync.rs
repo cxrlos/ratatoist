@@ -621,6 +621,7 @@ impl State {
         self.undo_stack.clear();
         activity::clear(self);
         selection::clear(self);
+        super::triage::clear(self);
         self.loading = true;
         self.selected_task = 0;
         let request = full_sync_request();
@@ -1012,6 +1013,7 @@ impl State {
         self.undo_stack.clear();
         activity::clear(self);
         selection::clear(self);
+        super::triage::clear(self);
         let request = full_sync_request();
         self.sync_token = request.sync_token.clone();
         // Written with token `*`, the cache is deleted: what it holds may be

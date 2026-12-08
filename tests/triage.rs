@@ -8,7 +8,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use insta::assert_snapshot;
 use jiff::Zoned;
 use jiff::tz::TimeZone;
-use ratatoist::app::{App, Effect, Event, Modal, Screen, triage_card_task, triage_tally};
+use ratatoist::app::{App, Effect, Event, Modal, Screen, State, triage_card_task, triage_tally};
 use ratatoist::runtime::{UiSettings, initial_state_from};
 use ratatoist::todoist::TodoistClient;
 use ratatoist::todoist::demo::{self, DemoClient};
@@ -618,4 +618,61 @@ fn k_back_onto_a_task_moved_off_the_list_then_p_sets_its_priority() {
     assert_eq!(sent.len(), 1, "p edits the card's task");
     assert_eq!(sent[0].args["id"], json!(ids[0]));
     assert_eq!(task(&app, &ids[0]).priority, 4);
+}
+
+/// The demo account at 120 x 36, painted from a cache another user wrote.
+fn cached_for_someone_else() -> App<TestBackend> {
+    let cached = demo().state().store.clone();
+    let mut state = State::new(now());
+    state.paint_from_cache(cached, "cached-token".to_owned(), "someone-else".to_owned());
+    let mut app = App::new(TestBackend::new(120, 36), state).unwrap();
+    send(&mut app, [key('1')]);
+    app
+}
+
+fn demo_sync() -> Event {
+    let sync: Box<SyncResponse> =
+        Box::new(serde_json::from_value(demo::account(&now()).sync).unwrap());
+    Event::Synced(Ok(sync))
+}
+
+#[test]
+fn r_ends_triage_and_forgets_every_kept_place() {
+    let mut app = demo();
+    let ids = open_ids(&app);
+    keys(&mut app, "Tj");
+    send(&mut app, [press(KeyCode::Esc)]);
+    keys(&mut app, "Tj");
+    assert_eq!(card(&app).as_deref(), Some(ids[2].as_str()));
+
+    keys(&mut app, "R");
+
+    assert!(app.state().triage.is_none());
+    keys(&mut app, "T");
+    assert_eq!(
+        card(&app).as_deref(),
+        Some(ids[0].as_str()),
+        "T starts afresh"
+    );
+}
+
+#[test]
+fn a_cache_dropped_for_another_user_ends_triage_and_forgets_every_kept_place() {
+    let mut app = cached_for_someone_else();
+    let ids = open_ids(&app);
+    keys(&mut app, "Tj");
+    send(&mut app, [press(KeyCode::Esc)]);
+    keys(&mut app, "Tj");
+    assert_eq!(card(&app).as_deref(), Some(ids[2].as_str()));
+
+    send(&mut app, [demo_sync()]);
+    assert!(app.state().triage.is_none());
+    send(&mut app, [demo_sync()]);
+
+    keys(&mut app, "T");
+    assert_eq!(
+        card(&app).as_deref(),
+        Some(ids[0].as_str()),
+        "T starts afresh"
+    );
 }
