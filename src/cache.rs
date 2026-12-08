@@ -247,6 +247,26 @@ mod tests {
     }
 
     #[test]
+    fn the_user_s_language_is_kept_and_a_cache_without_it_still_loads() {
+        let dir = temp_dir("lang");
+        let mut with_lang = cache();
+        with_lang.store.user_lang = Some("es".to_owned());
+        with_lang.save(&dir).unwrap();
+        let kept = Cache::load(&dir).unwrap();
+
+        let mut json: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(Cache::path(&dir)).unwrap()).unwrap();
+        json["store"].as_object_mut().unwrap().remove("user_lang");
+        std::fs::write(Cache::path(&dir), json.to_string()).unwrap();
+        let older = Cache::load(&dir).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(kept.store.user_lang.as_deref(), Some("es"));
+        assert_eq!(older.store.user_lang, None);
+        assert_eq!(older.user_id, "u1");
+    }
+
+    #[test]
     fn a_missing_corrupt_or_other_version_cache_is_discarded() {
         let dir = temp_dir("discard");
         assert!(Cache::load(&dir).is_none(), "missing");

@@ -157,10 +157,17 @@ impl HttpClient {
         Ok(tasks)
     }
 
-    async fn fetch_filter_tasks(&self, query: &str) -> Result<Vec<Task>, ClientError> {
+    async fn fetch_filter_tasks(
+        &self,
+        query: &str,
+        lang: Option<&str>,
+    ) -> Result<Vec<Task>, ClientError> {
         let start = Instant::now();
         let url = format!("{}/tasks/filter", self.base_url);
-        let params = [("query", query), ("limit", "200")];
+        let mut params = vec![("query", query), ("limit", "200")];
+        if let Some(lang) = lang {
+            params.push(("lang", lang));
+        }
         let tasks = self
             .all_pages(&url, &params, |page: Paginated<Task>| {
                 (page.results, page.next_cursor)
@@ -368,8 +375,12 @@ impl TodoistClient for HttpClient {
         Ok(task)
     }
 
-    async fn filter_tasks(&self, query: &str) -> Result<Vec<Task>, ClientError> {
-        self.fetch_filter_tasks(query).await
+    async fn filter_tasks(
+        &self,
+        query: &str,
+        lang: Option<&str>,
+    ) -> Result<Vec<Task>, ClientError> {
+        self.fetch_filter_tasks(query, lang).await
     }
 
     async fn completed_stats(&self) -> Result<CompletedStats, ClientError> {

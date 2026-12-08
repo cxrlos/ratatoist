@@ -221,7 +221,11 @@ impl TodoistClient for DemoClient {
         decode(item)
     }
 
-    async fn filter_tasks(&self, query: &str) -> Result<Vec<Task>, ClientError> {
+    async fn filter_tasks(
+        &self,
+        query: &str,
+        _lang: Option<&str>,
+    ) -> Result<Vec<Task>, ClientError> {
         let items = self
             .store()
             .filter(query)

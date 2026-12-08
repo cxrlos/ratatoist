@@ -250,8 +250,11 @@ async fn t_opens_triage_on_a_filter_query() {
             .chain([press(KeyCode::Enter)]),
     );
     for effect in &effects {
-        if let Effect::FetchFilter { seq, part, query } = effect {
-            let result = client.filter_tasks(query).await;
+        if let Effect::FetchFilter {
+            seq, part, query, ..
+        } = effect
+        {
+            let result = client.filter_tasks(query, None).await;
             send(
                 &mut app,
                 [Event::FilterResults {
@@ -540,8 +543,11 @@ fn a_card_loads_its_task_s_activity() {
 /// Feeds the app what `client` answers to each filter request of `effects`.
 async fn answer_filters(app: &mut App<TestBackend>, client: &DemoClient, effects: &[Effect]) {
     for effect in effects {
-        if let Effect::FetchFilter { seq, part, query } = effect {
-            let result = client.filter_tasks(query).await;
+        if let Effect::FetchFilter {
+            seq, part, query, ..
+        } = effect
+        {
+            let result = client.filter_tasks(query, None).await;
             send(
                 app,
                 [Event::FilterResults {

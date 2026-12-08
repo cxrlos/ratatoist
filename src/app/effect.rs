@@ -27,12 +27,13 @@ pub enum Effect {
     /// Answered by [`super::Event::CompletedTasks`].
     FetchCompletedTasks(CompletedQuery),
     /// Ask Todoist for the tasks of part `part` (one comma-free query) of
-    /// run `seq` of a filter list. Answered by
-    /// [`super::Event::FilterResults`].
+    /// run `seq` of a filter list, written in `lang` when the user's
+    /// language is known. Answered by [`super::Event::FilterResults`].
     FetchFilter {
         seq: u64,
         part: usize,
         query: String,
+        lang: Option<String>,
     },
     /// Ask for the completion stats. Answered by [`super::Event::Stats`].
     FetchStats,

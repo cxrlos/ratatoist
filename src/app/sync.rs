@@ -684,6 +684,9 @@ impl State {
             self.discard_cache(effects);
             return;
         }
+        if user.lang.is_some() {
+            self.store.user_lang = user.lang;
+        }
         self.websocket_url = user.websocket_url;
         self.open_live(effects);
         self.replay(effects);

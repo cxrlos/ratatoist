@@ -48,7 +48,7 @@ struct Shared {
     live: Vec<(Duration, LiveMessage)>,
     filter_results: HashMap<String, Value>,
     filter_failures: HashMap<String, ClientError>,
-    filter_queries: Vec<String>,
+    filter_queries: Vec<(String, Option<String>)>,
     completed_stats: Option<Value>,
     completed_stats_failure: Option<ClientError>,
     completed_stats_reads: usize,
@@ -155,7 +155,22 @@ impl FakeClient {
 
     /// Every filter query asked for so far, oldest first.
     pub fn filter_queries(&self) -> Vec<String> {
-        self.shared().filter_queries.clone()
+        let shared = self.shared();
+        shared
+            .filter_queries
+            .iter()
+            .map(|(query, _)| query.clone())
+            .collect()
+    }
+
+    /// The language each filter query so far was asked with, oldest first.
+    pub fn filter_langs(&self) -> Vec<Option<String>> {
+        let shared = self.shared();
+        shared
+            .filter_queries
+            .iter()
+            .map(|(_, lang)| lang.clone())
+            .collect()
     }
 
     /// The `GET /tasks/completed/stats` body. Without one, the stats are
@@ -289,9 +304,15 @@ impl TodoistClient for FakeClient {
         }
     }
 
-    async fn filter_tasks(&self, query: &str) -> Result<Vec<Task>, ClientError> {
+    async fn filter_tasks(
+        &self,
+        query: &str,
+        lang: Option<&str>,
+    ) -> Result<Vec<Task>, ClientError> {
         let mut shared = self.shared();
-        shared.filter_queries.push(query.to_owned());
+        shared
+            .filter_queries
+            .push((query.to_owned(), lang.map(str::to_owned)));
         if let Some(error) = shared.filter_failures.get(query).cloned() {
             return Err(error);
         }

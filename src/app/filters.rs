@@ -177,6 +177,7 @@ pub(crate) fn store_changed(state: &mut State, tasks_before: u64, effects: &mut 
         return;
     }
     let seq = next_seq(state);
+    let lang = state.store.user_lang.clone();
     if let Some(list) = state.filter_list.as_mut() {
         list.seq = seq;
         for (part, entry) in list.parts.iter().enumerate() {
@@ -184,6 +185,7 @@ pub(crate) fn store_changed(state: &mut State, tasks_before: u64, effects: &mut 
                 seq,
                 part,
                 query: entry.query.clone(),
+                lang: lang.clone(),
             });
         }
     }
@@ -325,6 +327,7 @@ fn new_list(
             seq,
             part,
             query: entry.query.clone(),
+            lang: state.store.user_lang.clone(),
         });
     }
     FilterList {

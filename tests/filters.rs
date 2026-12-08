@@ -11,6 +11,7 @@ use jiff::Zoned;
 use jiff::tz::TimeZone;
 use ratatoist::app::{App, Effect, Event, Modal, Pane, Prompt, Screen, State, split_query};
 use ratatoist::todoist::demo::{self, DemoClient, NOW};
+use ratatoist::todoist::model::UserInfo;
 use ratatoist::todoist::sync::{SyncRequest, SyncResponse};
 use ratatoist::todoist::{ClientError, FakeClient, TodoistClient};
 use ratatui::backend::TestBackend;
@@ -93,7 +94,9 @@ fn fetches(effects: &[Effect]) -> Vec<(u64, usize, String)> {
     effects
         .iter()
         .filter_map(|effect| match effect {
-            Effect::FetchFilter { seq, part, query } => Some((*seq, *part, query.clone())),
+            Effect::FetchFilter {
+                seq, part, query, ..
+            } => Some((*seq, *part, query.clone())),
             _ => None,
         })
         .collect()
@@ -103,7 +106,7 @@ fn fetches(effects: &[Effect]) -> Vec<(u64, usize, String)> {
 async fn answers(client: &impl TodoistClient, effects: &[Effect]) -> Vec<Event> {
     let mut events = Vec::new();
     for (seq, part, query) in fetches(effects) {
-        let result = client.filter_tasks(&query).await;
+        let result = client.filter_tasks(&query, None).await;
         events.push(Event::FilterResults { seq, part, result });
     }
     events
@@ -263,20 +266,29 @@ async fn the_demo_reads_the_grammar_its_filters_use() {
         tasks.into_iter().map(|task| task.id).collect::<Vec<_>>()
     };
 
-    let urgent = client.filter_tasks("p1 & !#Home").await.unwrap();
+    let urgent = client.filter_tasks("p1 & !#Home", None).await.unwrap();
     assert!(
         urgent
             .iter()
             .all(|t| t.priority == 4 && t.project_id != "p-home")
     );
     assert!(!urgent.is_empty());
-    let home = ids(client.filter_tasks("#home & (p1 | p2)").await.unwrap());
+    let home = ids(client
+        .filter_tasks("#home & (p1 | p2)", None)
+        .await
+        .unwrap());
     assert!(home.contains(&"t-electricity".to_owned()), "{home:?}");
-    let undated = client.filter_tasks("no date & @someday").await.unwrap();
+    let undated = client
+        .filter_tasks("no date & @someday", None)
+        .await
+        .unwrap();
     assert!(undated.iter().all(|t| t.due.is_none()));
     assert!(!undated.is_empty());
 
-    let refused = client.filter_tasks("today & bogus").await.unwrap_err();
+    let refused = client
+        .filter_tasks("today & bogus", None)
+        .await
+        .unwrap_err();
     assert!(
         matches!(&refused, ClientError::Http { status: 400, message } if message.contains("bogus")),
         "{refused:?}"
@@ -618,4 +630,71 @@ async fn quick_add_runs_the_filter_list_again() {
     );
 
     assert_eq!(fetches(&rerun).len(), 1, "{rerun:?}");
+}
+
+/// The language each filter request of `effects` names.
+fn langs(effects: &[Effect]) -> Vec<Option<String>> {
+    effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::FetchFilter { lang, .. } => Some(lang.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn run_query(app: &mut App<TestBackend>, query: &str) -> Vec<Effect> {
+    send(
+        app,
+        [key('F')]
+            .into_iter()
+            .chain(typed(query))
+            .chain([press(KeyCode::Enter)]),
+    )
+}
+
+#[test]
+fn filter_queries_carry_the_language_of_the_synced_user() {
+    let mut sync = demo::account(&now()).sync;
+    sync["user"]["lang"] = json!("es");
+    let mut app = App::new(TestBackend::new(120, 36), State::new(now())).unwrap();
+    app.handle(Event::Synced(Ok(Box::new(
+        serde_json::from_value(sync).unwrap(),
+    ))))
+    .unwrap();
+
+    let effects = run_query(&mut app, "hoy, vencidas");
+
+    assert_eq!(app.state().store.user_lang.as_deref(), Some("es"));
+    assert_eq!(
+        langs(&effects),
+        [Some("es".to_owned()), Some("es".to_owned())]
+    );
+}
+
+#[test]
+fn filter_queries_carry_the_language_of_the_fetched_user() {
+    let mut app = sized(120, 36);
+    app.handle(Event::UserFetched(Ok(UserInfo {
+        id: demo::account(&now()).sync["user"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned(),
+        lang: Some("pt".to_owned()),
+        ..UserInfo::default()
+    })))
+    .unwrap();
+
+    let effects = run_query(&mut app, "hoje");
+
+    assert_eq!(langs(&effects), [Some("pt".to_owned())]);
+}
+
+#[test]
+fn filter_queries_name_no_language_while_none_is_known() {
+    let mut app = sized(120, 36);
+
+    let effects = run_query(&mut app, "today");
+
+    assert_eq!(langs(&effects), [None]);
 }

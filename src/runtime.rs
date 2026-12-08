@@ -637,9 +637,14 @@ impl<C: TodoistClient> Outside<'_, C> {
                     Event::CompletedTasks { query, result }
                 });
             }
-            Effect::FetchFilter { seq, part, query } => {
+            Effect::FetchFilter {
+                seq,
+                part,
+                query,
+                lang,
+            } => {
                 self.spawn(|client| async move {
-                    let result = client.filter_tasks(&query).await;
+                    let result = client.filter_tasks(&query, lang.as_deref()).await;
                     Event::FilterResults { seq, part, result }
                 });
             }

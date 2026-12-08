@@ -105,8 +105,12 @@ impl TodoistClient for Recording {
         self.inner.quick_add(text).await
     }
 
-    async fn filter_tasks(&self, query: &str) -> Result<Vec<Task>, ClientError> {
-        self.inner.filter_tasks(query).await
+    async fn filter_tasks(
+        &self,
+        query: &str,
+        lang: Option<&str>,
+    ) -> Result<Vec<Task>, ClientError> {
+        self.inner.filter_tasks(query, lang).await
     }
 
     async fn completed_stats(&self) -> Result<CompletedStats, ClientError> {
