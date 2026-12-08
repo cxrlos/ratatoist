@@ -501,7 +501,7 @@ fn rejection(error: &ClientError) -> Option<String> {
     };
     let from_json = serde_json::from_str::<serde_json::Value>(message)
         .ok()
-        .and_then(|body| body["error"].as_str().map(str::to_owned));
+        .and_then(|body| body.get("error")?.as_str().map(str::to_owned));
     Some(match from_json {
         Some(text) if !text.is_empty() => text,
         _ if message.is_empty() => "Todoist refused the query".to_owned(),

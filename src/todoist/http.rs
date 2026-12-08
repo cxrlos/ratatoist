@@ -302,7 +302,7 @@ impl HttpClient {
         if status == StatusCode::TOO_MANY_REQUESTS {
             let from_body = serde_json::from_slice::<serde_json::Value>(&body)
                 .ok()
-                .and_then(|v| v["error_extra"]["retry_after"].as_u64());
+                .and_then(|v| v.pointer("/error_extra/retry_after")?.as_u64());
             return Ok(Attempt::RateLimited {
                 retry_after: retry_after.or(from_body),
             });

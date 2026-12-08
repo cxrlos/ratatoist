@@ -233,9 +233,16 @@ pub(crate) fn add(
                 timezone: zone.iana_name().map(str::to_owned),
                 ..Due::default()
             };
-            let mut sent = serde_json::json!({ "date": due.date });
+            let mut sent = serde_json::Map::new();
+            sent.insert(
+                "date".to_owned(),
+                serde_json::Value::from(due.date.as_str()),
+            );
             if let Some(timezone) = &due.timezone {
-                sent["timezone"] = serde_json::Value::from(timezone.as_str());
+                sent.insert(
+                    "timezone".to_owned(),
+                    serde_json::Value::from(timezone.as_str()),
+                );
             }
             let args = serde_json::json!({
                 "item_id": task_id,

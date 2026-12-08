@@ -102,13 +102,14 @@ impl State {
     /// answer was lost would not land again over the older one.
     pub(crate) fn replay(&mut self, effects: &mut Vec<Effect>) {
         for at in 0..self.unanswered.len() {
-            if self.unanswered[at].stage != Stage::Queued {
+            let Some((write, later)) = self.unanswered.get(at..).and_then(<[_]>::split_first)
+            else {
+                break;
+            };
+            if write.stage != Stage::Queued {
                 continue;
             }
-            let newer: Vec<SyncCommand> = self.unanswered[at + 1..]
-                .iter()
-                .map(|later| later.command.clone())
-                .collect();
+            let newer: Vec<SyncCommand> = later.iter().map(|later| later.command.clone()).collect();
             for newer in &newer {
                 self.supersede(at, newer);
             }
@@ -128,12 +129,21 @@ impl State {
     /// the same task drops what it set, so a lost older write never lands
     /// after it.
     pub(super) fn supersede_older(&mut self, uuid: &str) {
-        let Some(at) = self.unanswered.iter().position(|u| u.command.uuid == uuid) else {
+        let Some((at, newer)) = self
+            .unanswered
+            .iter()
+            .enumerate()
+            .find(|(_, u)| u.command.uuid == uuid)
+            .map(|(at, u)| (at, u.command.clone()))
+        else {
             return;
         };
-        let newer = self.unanswered[at].command.clone();
         for older in 0..at {
-            if self.unanswered[older].stage == Stage::Queued {
+            if self
+                .unanswered
+                .get(older)
+                .is_some_and(|u| u.stage == Stage::Queued)
+            {
                 self.supersede(older, &newer);
             }
         }
@@ -224,7 +234,11 @@ impl State {
             return;
         };
         let due = match command.r#type.as_str() {
-            "item_update" => command.args["due_string"].as_str().map(str::to_owned),
+            "item_update" => command
+                .args
+                .get("due_string")
+                .and_then(|due| due.as_str())
+                .map(str::to_owned),
             "item_complete" => match &write.op {
                 Some(OptimisticOp::TaskUpdated { before, .. }) => before
                     .due

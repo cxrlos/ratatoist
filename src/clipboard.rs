@@ -60,7 +60,9 @@ fn base64(bytes: &[u8]) -> String {
         for i in 0..4 {
             if i <= chunk.len() {
                 let index = (group >> (18 - 6 * i)) & 0x3f;
-                encoded.push(char::from(ALPHABET[index as usize]));
+                if let Some(&symbol) = ALPHABET.get(index as usize) {
+                    encoded.push(char::from(symbol));
+                }
             } else {
                 encoded.push('=');
             }

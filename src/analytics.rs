@@ -251,30 +251,38 @@ pub fn heatmap(completions: &[Timestamp], since: Date, today: Date, zone: &TimeZ
     let first_monday = this_monday
         .checked_sub(jiff::Span::new().weeks((HEATMAP_WEEKS - 1) as i64))
         .unwrap_or(this_monday);
-    let mut counts = vec![0u32; HEATMAP_WEEKS * 7];
+    let mut counts = vec![[0u32; 7]; HEATMAP_WEEKS];
     for at in completions {
         let day = at.to_zoned(zone.clone()).date();
         if let Ok(offset) = usize::try_from((day - first_monday).get_days())
-            && let Some(count) = counts.get_mut(offset)
+            && let Some(count) = counts
+                .get_mut(offset / 7)
+                .and_then(|week| week.get_mut(offset % 7))
         {
             *count += 1;
         }
     }
     let shown = |day: Date| day > since && day <= today;
-    let max = (0..counts.len())
-        .filter(|&i| day_at(first_monday, i).is_some_and(shown))
-        .map(|i| counts[i])
+    let max = counts
+        .iter()
+        .flatten()
+        .enumerate()
+        .filter(|&(i, _)| day_at(first_monday, i).is_some_and(shown))
+        .map(|(_, &count)| count)
         .max()
         .unwrap_or(0);
-    let weeks = (0..HEATMAP_WEEKS)
-        .map(|week| {
-            let days = std::array::from_fn(|weekday| {
-                let index = week * 7 + weekday;
-                let day = day_at(first_monday, index)?;
-                shown(day).then(|| HeatCell {
+    let weeks = counts
+        .iter()
+        .enumerate()
+        .map(|(week, week_counts)| {
+            let mut index = week * 7;
+            let days = week_counts.map(|completed| {
+                let day = day_at(first_monday, index);
+                index += 1;
+                day.filter(|&day| shown(day)).map(|day| HeatCell {
                     day,
-                    completed: counts[index],
-                    level: level(counts[index], max, HEAT_LEVELS),
+                    completed,
+                    level: level(completed, max, HEAT_LEVELS),
                 })
             });
             HeatWeek {

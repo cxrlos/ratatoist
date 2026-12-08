@@ -287,24 +287,37 @@ pub(crate) fn clear(state: &mut State) {
 /// The place of the card's task, or the first one after it, that is still
 /// there, or the end.
 fn first_present(state: &State, triage: &Triage) -> usize {
-    (triage.at..triage.ids.len())
-        .find(|&at| find(state, &triage.ids[at]).is_some())
-        .unwrap_or(triage.ids.len())
+    present_from(state, triage, triage.at)
 }
 
 /// The place of the first task after the card that is still there, or the
 /// end.
 fn next_present(state: &State, triage: &Triage) -> usize {
-    (triage.at + 1..triage.ids.len())
-        .find(|&at| find(state, &triage.ids[at]).is_some())
-        .unwrap_or(triage.ids.len())
+    present_from(state, triage, triage.at.saturating_add(1))
+}
+
+/// The place of the first task from `start` on that is still there, or the
+/// end.
+fn present_from(state: &State, triage: &Triage, start: usize) -> usize {
+    triage
+        .ids
+        .iter()
+        .enumerate()
+        .skip(start)
+        .find(|(_, id)| find(state, id).is_some())
+        .map_or(triage.ids.len(), |(at, _)| at)
 }
 
 /// The place of the last task before the card that is still there.
 fn previous_present(state: &State, triage: &Triage) -> Option<usize> {
-    (0..triage.at.min(triage.ids.len()))
+    triage
+        .ids
+        .iter()
+        .enumerate()
+        .take(triage.at)
         .rev()
-        .find(|&at| find(state, &triage.ids[at]).is_some())
+        .find(|(_, id)| find(state, id).is_some())
+        .map(|(at, _)| at)
 }
 
 /// What an action run in triage would do to the card's task, judged before

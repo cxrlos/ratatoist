@@ -153,7 +153,12 @@ impl<'t> Renderer<'t> {
                         *next += 1;
                         marker
                     }
-                    _ => ["• ", "◦ ", "▪ "][depth.saturating_sub(1) % 3].to_owned(),
+                    _ => match depth.saturating_sub(1) % 3 {
+                        0 => "• ",
+                        1 => "◦ ",
+                        _ => "▪ ",
+                    }
+                    .to_owned(),
                 };
                 let indent = text::width(&marker);
                 self.containers.push(Container::Item {

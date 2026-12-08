@@ -929,7 +929,10 @@ impl State {
         };
         let wraps = matches!(action, Action::MoveDown | Action::MoveUp);
         for _ in 0..len {
-            if !self.is_context_task(visible[next]) {
+            if !visible
+                .get(next)
+                .is_some_and(|task| self.is_context_task(task))
+            {
                 break;
             }
             next = if wraps {
