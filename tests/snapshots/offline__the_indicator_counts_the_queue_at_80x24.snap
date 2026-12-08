@@ -1,0 +1,28 @@
+---
+source: tests/offline.rs
+expression: app.backend()
+---
+" [1] Inbox │ [2] │ [3] │ [4] │ [5] │ [6]                      offline, 3 queued "
+"┌Inbox─────────────────────────────────────────────────────────────────────────┐"
+"│› ○ Water the plants  ↻                                   every 2 days… ··· P4│"
+"│  ▿ Plan the winter trip                                         Dec 12 ▮▯▯ P3│"
+"│    ○ Book the train                                                    ··· P4│"
+"│  ○ Read the reading-group chapter  @deep-work                          ··· P4│"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"└──────────────────────────────────────────────────────────────────────────────┘"
+" Move │ j down  k up  gg top  G bottom  C-d/C-u page  h/l pane                  "
+" Do   │ Enter open  Esc close  ? keys  : palette  / search  u undo  q quit      "
+" View │ z fold  f filter  vs sort  x complete  a add  p priority  d due         "
