@@ -689,7 +689,7 @@ fn every_fixture_parses_into_the_model() {
     let mut names: Vec<String> = std::fs::read_dir(FIXTURES)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-        .filter(|name| name.ends_with(".json"))
+        .filter(|name| name.ends_with(".json") && name != "openapi-map.json")
         .collect();
     names.sort();
 

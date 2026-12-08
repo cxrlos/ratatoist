@@ -1,0 +1,115 @@
+{
+  "mapped": {
+    "HYPOTHETICAL_activities.json": {
+      "schemas": { "$": "#/components/schemas/PaginatedList_ActivityEvents_" }
+    },
+    "HYPOTHETICAL_comments_page_1.json": {
+      "schemas": {
+        "$.results[*]": "#/components/schemas/ItemNoteSyncView",
+        "$.next_cursor": "#/components/schemas/PaginatedList_NoteSyncView_/properties/next_cursor"
+      }
+    },
+    "HYPOTHETICAL_comments_page_2.json": {
+      "schemas": {
+        "$.results[*]": "#/components/schemas/ItemNoteSyncView",
+        "$.next_cursor": "#/components/schemas/PaginatedList_NoteSyncView_/properties/next_cursor"
+      }
+    },
+    "HYPOTHETICAL_completed_stats.json": {
+      "schemas": { "$": "#/components/schemas/ProductivityStatsResponse" }
+    },
+    "HYPOTHETICAL_completed_tasks.json": {
+      "schemas": { "$": "#/components/schemas/TasksCompletedDateResponse" }
+    },
+    "HYPOTHETICAL_filter_tasks.json": {
+      "schemas": { "$": "#/components/schemas/PaginatedList_ItemSyncView_" }
+    },
+    "HYPOTHETICAL_full_sync.json": {
+      "schemas": {
+        "$.user": "#/components/schemas/UserSyncView",
+        "$.projects[*]": [
+          "#/components/schemas/PersonalProjectSyncView",
+          "#/components/schemas/WorkspaceProjectSyncView"
+        ],
+        "$.sections[*]": "#/components/schemas/SectionSyncView",
+        "$.items[*]": "#/components/schemas/ItemSyncView",
+        "$.labels[*]": "#/components/schemas/LabelSyncView",
+        "$.notes[*]": "#/components/schemas/ItemNoteSyncView",
+        "$.workspaces[*]": "#/components/schemas/WorkspaceSyncView",
+        "$.folders[*]": "#/components/schemas/FolderSyncView",
+        "$.filters[*]": "#/components/schemas/FilterSyncView",
+        "$.reminders[*]": [
+          "#/components/schemas/NotificationSyncView",
+          "#/components/schemas/NotificationLocationSyncView"
+        ]
+      },
+      "unchecked": {
+        "full_sync": "The /api/v1/sync envelope is not in the spec.",
+        "full_sync_date_utc": "The /api/v1/sync envelope is not in the spec.",
+        "sync_token": "The /api/v1/sync envelope is not in the spec.",
+        "sync_status": "The /api/v1/sync envelope is not in the spec.",
+        "temp_id_mapping": "The /api/v1/sync envelope is not in the spec.",
+        "collaborators": "The spec has no sync view of a collaborator; its Collaborator is the REST shape, with name where sync sends full_name.",
+        "collaborator_states": "The spec has no schema for collaborator states."
+      }
+    },
+    "HYPOTHETICAL_incremental_sync.json": {
+      "schemas": {
+        "$.projects[*]": [
+          "#/components/schemas/PersonalProjectSyncView",
+          "#/components/schemas/WorkspaceProjectSyncView"
+        ],
+        "$.sections[*]": "#/components/schemas/SectionSyncView",
+        "$.items[*]": "#/components/schemas/ItemSyncView",
+        "$.labels[*]": "#/components/schemas/LabelSyncView",
+        "$.notes[*]": "#/components/schemas/ItemNoteSyncView",
+        "$.workspaces[*]": "#/components/schemas/WorkspaceSyncView",
+        "$.folders[*]": "#/components/schemas/FolderSyncView"
+      },
+      "unchecked": {
+        "full_sync": "The /api/v1/sync envelope is not in the spec.",
+        "sync_token": "The /api/v1/sync envelope is not in the spec.",
+        "sync_status": "The /api/v1/sync envelope is not in the spec.",
+        "temp_id_mapping": "The /api/v1/sync envelope is not in the spec.",
+        "collaborators": "The spec has no sync view of a collaborator; its Collaborator is the REST shape, with name where sync sends full_name.",
+        "collaborator_states": "The spec has no schema for collaborator states."
+      }
+    },
+    "HYPOTHETICAL_quick_add.json": {
+      "schemas": {
+        "$": "#/paths/~1api~1v1~1tasks~1quick/post/responses/200/content/application~1json/schema"
+      }
+    },
+    "HYPOTHETICAL_reschedule_recurring.json": {
+      "schemas": {
+        "$.projects[*]": [
+          "#/components/schemas/PersonalProjectSyncView",
+          "#/components/schemas/WorkspaceProjectSyncView"
+        ],
+        "$.sections[*]": "#/components/schemas/SectionSyncView",
+        "$.items[*]": "#/components/schemas/ItemSyncView",
+        "$.labels[*]": "#/components/schemas/LabelSyncView",
+        "$.notes[*]": "#/components/schemas/ItemNoteSyncView"
+      },
+      "unchecked": {
+        "full_sync": "The /api/v1/sync envelope is not in the spec.",
+        "sync_token": "The /api/v1/sync envelope is not in the spec.",
+        "sync_status": "The /api/v1/sync envelope is not in the spec.",
+        "temp_id_mapping": "The /api/v1/sync envelope is not in the spec."
+      }
+    },
+    "HYPOTHETICAL_user.json": {
+      "schemas": { "$": "#/components/schemas/UserSyncView" }
+    }
+  },
+  "excluded": {
+    "HYPOTHETICAL_drifted_sync.json": "Drifted from the schema on purpose, to prove a drifted entity never fails a sync."
+  },
+  "unmapped": {
+    "HYPOTHETICAL_command_results.json": "Only the /api/v1/sync envelope (sync_status, temp_id_mapping), which is not in the spec.",
+    "HYPOTHETICAL_plan_limits.json": "The spec has no schema for user_plan_limits, and the /api/v1/sync envelope is not in it.",
+    "HYPOTHETICAL_filter_rejected.json": "An error body: the spec documents Todoist's error responses with a description only, no schema.",
+    "HYPOTHETICAL_rate_limited.json": "An error body: the spec documents Todoist's error responses with a description only, no schema.",
+    "HYPOTHETICAL_server_error.json": "An error body: the spec documents Todoist's error responses with a description only, no schema."
+  }
+}
