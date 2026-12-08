@@ -37,6 +37,7 @@ mod undo;
 mod upcoming;
 mod update;
 mod view;
+mod web;
 
 pub use action::{Action, CopyWhat, Editable, RescheduleTo};
 pub use activity::{
@@ -48,7 +49,7 @@ pub use browse::{FilterRow, LabelRow, LabelsItem, LabelsRow, TreeItem, TreeRow};
 pub use compose::Writing;
 pub use confirm::{Confirm, Confirmed};
 pub use effect::Effect;
-pub use event::Event;
+pub use event::{CopyFailure, Event};
 pub use failure::{ERROR_LOG_CAP, ErrorKind, ErrorLog, Failure, LoadError};
 pub use filters::{FilterList, FilterPart, FilterRuns, can_query_filter, split_query};
 pub use live::{LIVE_DEBOUNCE, LiveLink, POLL_INTERVAL};
@@ -91,6 +92,7 @@ pub use undo::can_undo;
 pub use upcoming::can_move_week;
 pub use update::{Update, perform, update};
 pub use view::{Group, GroupKind, ListRow};
+pub use web::{can_open_in_browser, markdown_link, project_url, task_url};
 
 use ratatui::Terminal;
 use ratatui::backend::Backend;

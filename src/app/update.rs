@@ -19,7 +19,7 @@ use super::text_field::TextField;
 use super::{Action, Editable, Effect, Event, State};
 use super::{
     activity, analytics, deadline, filters, move_task, quick_add, reminders, reschedule, search,
-    selection, settings, task_labels, triage, undo, upcoming,
+    selection, settings, task_labels, triage, undo, upcoming, web,
 };
 use crate::config_write::ThemeNotSaved;
 use crate::keys::{self, Key, Resolution};
@@ -193,6 +193,13 @@ fn apply(state: &mut State, event: Event) -> Update {
             redraw: settings::config_edited(state, result),
             effects,
         },
+        Event::CopyFailed(failure) => {
+            web::copy_failed(state, failure);
+            Update {
+                redraw: true,
+                effects,
+            }
+        }
         Event::LiveSyncDue => {
             live::sync_due(state, &mut effects);
             Update {
@@ -628,7 +635,8 @@ impl State {
             Action::PreviousTask => triage::step(self, false, effects),
             Action::ShowActivity => activity::show(self, effects),
             Action::LoadOlderActivity => activity::load_older(self, effects),
-            Action::OpenInBrowser | Action::Copy(_) => false,
+            Action::OpenInBrowser => web::open(self, effects),
+            Action::Copy(what) => web::copy(self, what, effects),
         }
     }
 

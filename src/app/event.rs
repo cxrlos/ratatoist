@@ -88,4 +88,15 @@ pub enum Event {
     ConfigEdited(Result<Option<Box<crate::config::Config>>, String>),
     /// SIGINT, SIGTERM or SIGHUP: quit through the normal path.
     Shutdown,
+    /// What [`super::Effect::Copy`] wrote did not reach the clipboard.
+    CopyFailed(CopyFailure),
+}
+
+/// Why a copy did not reach the clipboard.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CopyFailure {
+    /// tmux ignores the copy, as `clipboard::tmux_problem` explains.
+    Tmux(String),
+    /// The terminal could not be written to.
+    Write(String),
 }

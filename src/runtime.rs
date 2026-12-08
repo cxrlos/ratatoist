@@ -24,10 +24,11 @@ use tracing::{info, warn};
 use anyhow::Context;
 
 use crate::app::{
-    App, Effect, Event, OldSettings, State, Writing, apply_settings, command_request,
+    App, CopyFailure, Effect, Event, OldSettings, State, Writing, apply_settings, command_request,
 };
 use crate::browser;
 use crate::cache::{self, Cache};
+use crate::clipboard;
 use crate::config::Config;
 use crate::config_write;
 use crate::release::{Record, ReleaseCache, ReleaseCheck};
@@ -263,7 +264,7 @@ where
 async fn drive<B, C, I, S>(
     app: &mut App<B>,
     outside: &Outside<'_, C>,
-    editor: &mut impl Editor,
+    editor: &mut (impl Editor + Clipboard),
     mut answers: mpsc::UnboundedReceiver<Event>,
     mut input: I,
     shutdown: S,
@@ -291,6 +292,7 @@ where
                     Effect::EditConfig { dir } => {
                         next.push_back(edit_config(app, editor, &dir)?);
                     }
+                    Effect::Copy(text) => next.extend(copy(editor, &text)),
                     effect => {
                         if outside.execute(app.state(), effect).is_break() {
                             return Ok(());
@@ -321,8 +323,39 @@ trait Editor {
     fn edit_file(&mut self, path: &Path) -> anyhow::Result<()>;
 }
 
-/// `$EDITOR` in the real terminal.
+/// The terminal's clipboard, which [`Effect::Copy`] writes to. Tests swap
+/// in a fake.
+trait Clipboard {
+    /// Writes the OSC 52 sequence that copies `text` to the terminal.
+    fn copy(&mut self, text: &str) -> io::Result<()>;
+    /// Inside tmux, why the copy will not reach the clipboard.
+    fn tmux_problem(&self) -> Option<String>;
+}
+
+/// Copies `text` through `clipboard`, and returns the event that says why
+/// it did not land, if it did not. The sequence goes between frames, so it
+/// never splits one; it moves no cursor and draws nothing.
+fn copy(clipboard: &mut impl Clipboard, text: &str) -> Option<Event> {
+    let failure = match clipboard.copy(text) {
+        Err(error) => CopyFailure::Write(format!("could not write to the terminal: {error}")),
+        Ok(()) => CopyFailure::Tmux(clipboard.tmux_problem()?),
+    };
+    warn!("the copy did not reach the clipboard: {failure:?}");
+    Some(Event::CopyFailed(failure))
+}
+
+/// `$EDITOR` and the clipboard in the real terminal.
 struct System;
+
+impl Clipboard for System {
+    fn copy(&mut self, text: &str) -> io::Result<()> {
+        clipboard::copy(&mut io::stdout(), text)
+    }
+
+    fn tmux_problem(&self) -> Option<String> {
+        clipboard::tmux_problem()
+    }
+}
 
 impl Editor for System {
     fn edit(&mut self, text: &str, dir: &Path) -> anyhow::Result<String> {
@@ -727,9 +760,9 @@ impl<C: TodoistClient> Outside<'_, C> {
                     warn!("{error:#}");
                 }
             }
-            Effect::Copy(_) => {}
-            // `drive` runs the editor itself: it needs the app to redraw.
-            Effect::OpenEditor { .. } | Effect::EditConfig { .. } => {}
+            // `drive` runs the editor itself, as it needs the app to redraw,
+            // and copies itself, as the answer goes straight back to the app.
+            Effect::OpenEditor { .. } | Effect::EditConfig { .. } | Effect::Copy(_) => {}
         }
         ControlFlow::Continue(())
     }
@@ -1541,10 +1574,14 @@ mod tests {
         .unwrap();
     }
 
-    /// Records what each editor opened on and where, and saves `saves`.
+    /// Records what each editor opened on and where, and saves `saves`;
+    /// keeps what a copy writes to the terminal, and reports `tmux` as
+    /// tmux's problem with it.
     struct FakeEditor {
         opened: Vec<(String, PathBuf)>,
         saves: Result<String, &'static str>,
+        terminal: Vec<u8>,
+        tmux: Option<&'static str>,
     }
 
     impl FakeEditor {
@@ -1552,7 +1589,19 @@ mod tests {
             Self {
                 opened: Vec::new(),
                 saves: saves.map(str::to_owned),
+                terminal: Vec::new(),
+                tmux: None,
             }
+        }
+    }
+
+    impl Clipboard for FakeEditor {
+        fn copy(&mut self, text: &str) -> io::Result<()> {
+            clipboard::copy(&mut self.terminal, text)
+        }
+
+        fn tmux_problem(&self) -> Option<String> {
+            self.tmux.map(str::to_owned)
         }
     }
 
@@ -1681,6 +1730,37 @@ mod tests {
             "the screen was not drawn again"
         );
         assert!(matches!(event, Event::EditorClosed { result: Ok(text), .. } if text == "done"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_copy_writes_the_osc_52_sequence_to_the_terminal() {
+        let mut terminal = FakeEditor::saving(Ok(""));
+
+        let (app, _) = drive_with_editor("yu", &mut terminal, None).await;
+
+        let id = &app.state().selected_task().unwrap().id;
+        let url = format!("https://app.todoist.com/app/task/{id}");
+        let written = String::from_utf8(terminal.terminal).unwrap();
+        assert!(written.starts_with("\x1b]52;c;"), "{written:?}");
+        assert!(written.ends_with('\x07'), "{written:?}");
+        assert_eq!(written, clipboard::osc52(&url));
+        assert!(app.state().failures.is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_copy_tmux_drops_is_reported() {
+        let mut terminal = FakeEditor::saving(Ok(""));
+        terminal.tmux = Some("tmux ignores the copy while set-clipboard is external");
+
+        let (app, _) = drive_with_editor("yt", &mut terminal, None).await;
+
+        let failure = app.state().failures.newest().unwrap();
+        assert_eq!(failure.kind, crate::app::ErrorKind::TmuxClipboard);
+        assert_eq!(
+            failure.message,
+            "tmux ignores the copy while set-clipboard is external"
+        );
+        assert!(app.state().show_failure);
     }
 
     #[tokio::test(start_paused = true)]
