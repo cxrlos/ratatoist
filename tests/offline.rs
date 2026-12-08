@@ -241,20 +241,41 @@ fn the_next_sync_that_succeeds_replays_the_queue_in_order_with_the_same_uuids() 
 #[test]
 fn two_offline_writes_to_one_task_go_in_two_flushes_in_order() {
     let mut app = offline();
-    send(&mut app, [key('p'), key('3'), key('p'), key('2')]);
+    send(&mut app, [key('p'), key('3')]);
+    send(&mut app, rename("x"));
 
     let replayed = flushes(&send(&mut app, [synced()]));
 
-    let priorities: Vec<Vec<i64>> = replayed
+    let args: Vec<Vec<serde_json::Value>> = replayed
         .iter()
-        .map(|flush| {
-            flush
-                .iter()
-                .map(|c| c.args["priority"].as_i64().unwrap())
-                .collect()
-        })
+        .map(|flush| flush.iter().map(|c| c.args.clone()).collect())
         .collect();
-    assert_eq!(priorities, [vec![2], vec![3]]);
+    assert_eq!(
+        args,
+        [
+            vec![serde_json::json!({ "id": "t-milk", "priority": 2 })],
+            vec![serde_json::json!({ "id": "t-milk", "content": "x" })],
+        ]
+    );
+}
+
+#[test]
+fn of_two_offline_writes_to_one_field_only_the_newest_goes() {
+    let mut app = offline();
+    send(&mut app, [key('p'), key('3'), key('p'), key('2')]);
+    let older = Cache::of(app.state()).unwrap().queue[0]
+        .command
+        .uuid
+        .clone();
+
+    let replayed = flushes(&send(&mut app, [synced()]));
+
+    assert_eq!(replayed.len(), 1);
+    assert_eq!(replayed[0][0].args["priority"], 3);
+    assert_eq!(task(&app, "t-milk").priority, 3);
+    assert!(!app.state().is_pending(&older), "settled, not rolled back");
+    assert!(app.state().rollback_reason("t-milk").is_none());
+    assert_eq!(indicator(&app), "polling, 1 queued");
 }
 
 #[test]
@@ -375,6 +396,197 @@ fn a_command_that_already_landed_settles_once_with_no_duplicate() {
     assert_eq!(ids, ["r-real"]);
     assert_eq!(app.state().queued_count(), 0);
     assert!(!app.state().is_pending("uuid-reminder"));
+}
+
+fn ctrl(c: char) -> Event {
+    Event::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL))
+}
+
+/// `e` on the focused task, its content replaced by `content`.
+fn rename(content: &str) -> Vec<Event> {
+    let mut events = vec![key('e'), ctrl('u')];
+    events.extend(content.chars().map(key));
+    events.push(press(KeyCode::Enter));
+    events
+}
+
+/// Each of `events` sent online, one flush each.
+fn sent_alone(app: &mut App<TestBackend>, events: Vec<Event>) -> Vec<SyncCommand> {
+    let flush = flushes(&send(app, events));
+    assert_eq!(flush.len(), 1);
+    flush[0].clone()
+}
+
+#[test]
+fn an_older_write_lost_on_replay_never_overwrites_a_newer_one_todoist_accepted() {
+    let mut app = app();
+    let older = sent_alone(&mut app, rename("x"));
+    let newer = sent_alone(&mut app, rename("y"));
+
+    app.handle(Event::CommandsSent {
+        uuids: uuids(&older),
+        result: Err(network()),
+    })
+    .unwrap();
+    let effects = app
+        .handle(Event::CommandsSent {
+            uuids: uuids(&newer),
+            result: Ok(accepted(&newer, serde_json::json!({}))),
+        })
+        .unwrap();
+
+    assert!(flushes(&effects).is_empty(), "{effects:?}");
+    assert_eq!(task(&app, "t-milk").content, "y");
+    assert_eq!(app.state().queued_count(), 0);
+    assert!(!app.state().is_pending(&older[0].uuid));
+    assert!(app.state().rollback_reason("t-milk").is_none());
+    assert_eq!(app.state().failures.len(), 1, "only the lost flush's log");
+
+    let undone = flushes(&send(&mut app, [key('u')])).remove(0);
+    assert_eq!(
+        undone[0].args["content"], "Buy oat milk",
+        "the accepted write undoes to what Todoist had before it"
+    );
+    app.handle(Event::CommandsSent {
+        uuids: uuids(&undone),
+        result: Ok(accepted(&undone, serde_json::json!({}))),
+    })
+    .unwrap();
+    assert!(
+        flushes(&send(&mut app, [key('u')])).is_empty(),
+        "the superseded write left the undo stack"
+    );
+}
+
+#[test]
+fn a_lost_write_drops_what_a_newer_write_in_flight_sets() {
+    let mut app = app();
+    let older = sent_alone(&mut app, rename("x"));
+    let priority = sent_alone(&mut app, vec![key('p'), key('2')]);
+    let newer = sent_alone(&mut app, rename("y"));
+
+    app.handle(Event::CommandsSent {
+        uuids: uuids(&older),
+        result: Err(network()),
+    })
+    .unwrap();
+    let replayed = flushes(
+        &app.handle(Event::CommandsSent {
+            uuids: uuids(&priority),
+            result: Ok(accepted(&priority, serde_json::json!({}))),
+        })
+        .unwrap(),
+    );
+    assert!(replayed.is_empty(), "the newer content edit sets all of it");
+    assert!(!app.state().is_pending(&older[0].uuid));
+    app.handle(Event::CommandsSent {
+        uuids: uuids(&newer),
+        result: Ok(accepted(&newer, serde_json::json!({}))),
+    })
+    .unwrap();
+
+    assert_eq!(task(&app, "t-milk").content, "y");
+    assert_eq!(task(&app, "t-milk").priority, 3);
+    assert_eq!(app.state().queued_count(), 0);
+}
+
+#[test]
+fn a_newer_write_rejected_after_superseding_rolls_back_to_what_todoist_has() {
+    let mut app = app();
+    let older = sent_alone(&mut app, rename("x"));
+    let newer = sent_alone(&mut app, rename("y"));
+    app.handle(Event::CommandsSent {
+        uuids: uuids(&older),
+        result: Err(network()),
+    })
+    .unwrap();
+    assert!(flushes(&send(&mut app, [synced()])).is_empty());
+
+    let rejection: SyncResponse = serde_json::from_value(serde_json::json!({
+        "full_sync": false,
+        "sync_token": "t2",
+        "sync_status": { newer[0].uuid.clone(): { "error_code": 20, "error": "Invalid content" } },
+    }))
+    .unwrap();
+    app.handle(Event::CommandsSent {
+        uuids: uuids(&newer),
+        result: Ok(Box::new(rejection)),
+    })
+    .unwrap();
+
+    assert_eq!(task(&app, "t-milk").content, "Buy oat milk");
+    assert!(app.state().rollback_reason("t-milk").is_some());
+}
+
+#[test]
+fn a_requeued_completion_still_lands_after_a_newer_content_edit_lands() {
+    let mut state = State::new(now());
+    let mut store = app().state().store.clone();
+    let before = store.tasks.by_id("t-milk").unwrap().clone();
+    if let Some(task) = store.tasks.by_id_mut("t-milk") {
+        task.checked = true;
+        task.content = "Buy milk".to_owned();
+    }
+    let write = |kind: &str, uuid: &str, args: serde_json::Value, action: &str| QueuedWrite {
+        command: SyncCommand {
+            r#type: kind.to_owned(),
+            temp_id: None,
+            uuid: uuid.to_owned(),
+            args,
+        },
+        op: Some(OptimisticOp::TaskUpdated {
+            task_id: "t-milk".to_owned(),
+            before: Box::new(before.clone()),
+        }),
+        action: action.to_owned(),
+    };
+    let queue = vec![
+        write(
+            "item_close",
+            "uuid-close",
+            serde_json::json!({ "id": "t-milk" }),
+            "complete \"Buy oat milk\"",
+        ),
+        write(
+            "item_update",
+            "uuid-edit",
+            serde_json::json!({ "id": "t-milk", "content": "Buy milk" }),
+            "edit \"Buy oat milk\"",
+        ),
+    ];
+    state.paint_from_cache(store, "cached-token".to_owned(), "u1".to_owned());
+    state.restore_queue(queue, Vec::new());
+    let mut app = App::new(TestBackend::new(120, 36), state).unwrap();
+    let replayed = flushes(
+        &app.handle(Event::Synced(Ok(Box::new(
+            serde_json::from_value(serde_json::json!({
+                "full_sync": false,
+                "sync_token": "back-online",
+                "user": { "id": "u1" },
+            }))
+            .unwrap(),
+        ))))
+        .unwrap(),
+    );
+    assert_eq!(uuids(&replayed[0]), ["uuid-close"]);
+    assert_eq!(uuids(&replayed[1]), ["uuid-edit"]);
+
+    app.handle(Event::CommandsSent {
+        uuids: uuids(&replayed[0]),
+        result: Err(network()),
+    })
+    .unwrap();
+    let again = flushes(
+        &app.handle(Event::CommandsSent {
+            uuids: uuids(&replayed[1]),
+            result: Ok(accepted(&replayed[1], serde_json::json!({}))),
+        })
+        .unwrap(),
+    );
+
+    assert_eq!(again.len(), 1);
+    assert_eq!(again[0][0].uuid, "uuid-close");
+    assert_eq!(again[0][0].args, serde_json::json!({ "id": "t-milk" }));
 }
 
 #[test]

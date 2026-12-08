@@ -326,6 +326,30 @@ impl State {
         }
     }
 
+    /// The writes sent after the write `uuid`, to the same tasks, now
+    /// start from its snapshot of `fields`: Todoist will not have those
+    /// from it.
+    fn rebase_fields(&mut self, uuid: &str, fields: &[String]) {
+        let Some(op) = self.temp_id_pending.get(uuid).cloned() else {
+            return;
+        };
+        let Some(from) = self.pending_order.iter().position(|u| u == uuid) else {
+            return;
+        };
+        for later in self.pending_order.iter().skip(from + 1) {
+            let Some(later) = self.temp_id_pending.get_mut(later) else {
+                continue;
+            };
+            for before in later.snapshots_mut() {
+                if let Some(snapshot) = op.snapshots().iter().find(|s| s.id == before.id) {
+                    for field in fields {
+                        copy_field(before, snapshot, field);
+                    }
+                }
+            }
+        }
+    }
+
     /// Whether a command with `uuid` is still waiting for Todoist.
     pub fn is_pending(&self, uuid: &str) -> bool {
         self.temp_id_pending.contains_key(uuid)
@@ -682,6 +706,11 @@ impl State {
         match result {
             Ok(resp) => {
                 for uuid in uuids {
+                    if matches!(resp.sync_status.get(uuid), Some(SyncCommandResult::Ok(_))) {
+                        self.supersede_older(uuid);
+                    }
+                }
+                for uuid in uuids {
                     self.answered(uuid);
                 }
                 self.command_results(*resp, effects);
@@ -812,6 +841,21 @@ impl State {
         }
         for task_id in parked_for {
             self.release_parked(&task_id);
+        }
+    }
+
+    /// The queued write `uuid` has nothing left to send: newer writes
+    /// Todoist accepted set all of it. It settles as an accepted write
+    /// does, with no failure, and leaves the undo stack.
+    fn superseded(&mut self, uuid: &str) {
+        self.answered(uuid);
+        self.pending_actions.remove(uuid);
+        super::analytics::settled(self, uuid, false);
+        self.undo_dropped(uuid);
+        if let Some((_, op)) = self.take_pending(uuid) {
+            for task_id in op.tasks() {
+                self.release_parked(task_id);
+            }
         }
     }
 
@@ -1123,6 +1167,25 @@ fn command_task(command: &SyncCommand) -> Option<&str> {
     args.get("item_id")
         .or_else(|| args.get("id"))
         .and_then(serde_json::Value::as_str)
+}
+
+/// Sets the task `field` of `to` to its value in `from`.
+fn copy_field(to: &mut Task, from: &Task, field: &str) {
+    match field {
+        "content" => to.content.clone_from(&from.content),
+        "description" => to.description.clone_from(&from.description),
+        "priority" => to.priority = from.priority,
+        "labels" => to.labels.clone_from(&from.labels),
+        "due" => to.due.clone_from(&from.due),
+        "deadline" => to.deadline.clone_from(&from.deadline),
+        "duration" => to.duration.clone_from(&from.duration),
+        "checked" => to.checked = from.checked,
+        "project_id" => to.project_id.clone_from(&from.project_id),
+        "section_id" => to.section_id.clone_from(&from.section_id),
+        "parent_id" => to.parent_id.clone_from(&from.parent_id),
+        "child_order" => to.child_order = from.child_order,
+        _ => {}
+    }
 }
 
 fn collect_project_subtree(parent_id: Option<&str>, all: &[Project], out: &mut Vec<Project>) {

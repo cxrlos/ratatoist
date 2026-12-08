@@ -8,6 +8,8 @@
 //! with a network error, which queues them until a sync succeeds and
 //! replays them; a read may be lost too, which queues the writes after it.
 //! The server applies a command's uuid once and answers `ok` to it again.
+//! A second property serves the requests in the order sent, as the sync
+//! lane does, and checks that the user's newest write to each field wins.
 //! It handles requests in any order, and its answers reach the client in
 //! the order it handled them.
 
@@ -345,6 +347,24 @@ fn command(kind: &str, id: &str, content: Option<&str>) -> SyncCommand {
     }
 }
 
+/// A step of a lane: the user's writes, and requests served in the order
+/// sent, as the runtime's sync lane sends them, each one possibly lost.
+fn lane_step() -> impl Strategy<Value = Step> {
+    let task = 0..IDS.len();
+    let lost = prop_oneof![
+        2 => Just(Fate::Applied),
+        1 => Just(Fate::LostAfterApplying),
+        1 => Just(Fate::LostBeforeApplying),
+    ];
+    prop_oneof![
+        3 => (task.clone(), any::<u8>()).prop_map(|(task, content)| Step::Rename { task, content }),
+        2 => task.prop_map(|task| Step::Toggle { task }),
+        1 => Just(Step::Sync),
+        3 => lost.prop_map(|fate| Step::Serve { pick: 0, fate }),
+        3 => Just(Step::Deliver),
+    ]
+}
+
 /// Each task as `(id, content, checked)`, by id.
 fn shown(tasks: impl Iterator<Item = Task>) -> Vec<(String, String, bool)> {
     let mut rows: Vec<_> = tasks.map(|t| (t.id, t.content, t.checked)).collect();
@@ -373,5 +393,33 @@ proptest! {
         let remote = shown(world.server.tasks.values().map(|(_, t)| t.clone()));
         prop_assert_eq!(local, remote);
         prop_assert!(world.state.parked.is_empty());
+    }
+
+    /// With nobody else writing and nothing refused, a flush lost anywhere
+    /// in a lane of several never lets an older write land over a newer
+    /// one: each field ends as the user last set it.
+    #[test]
+    fn the_newest_write_to_each_field_wins(steps in prop::collection::vec(lane_step(), 0..40)) {
+        let mut world = World::new();
+        let mut expected = shown(world.server.tasks.values().map(|(_, t)| t.clone()));
+        for step in steps {
+            let id = match &step {
+                Step::Rename { task, .. } | Step::Toggle { task } => Some(IDS[*task]),
+                _ => None,
+            };
+            world.run(step);
+            if let Some(task) = id.and_then(|id| world.state.store.tasks.by_id(id)) {
+                for row in &mut expected {
+                    if row.0 == task.id {
+                        *row = (task.id.clone(), task.content.clone(), task.checked);
+                    }
+                }
+            }
+        }
+        world.settle();
+
+        let remote = shown(world.server.tasks.values().map(|(_, t)| t.clone()));
+        prop_assert_eq!(&remote, &expected);
+        prop_assert_eq!(shown(world.state.store.tasks.iter().cloned()), expected);
     }
 }
