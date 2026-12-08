@@ -27,6 +27,10 @@ pub const MAX_COMPLETIONS: usize = 8;
 /// Why Enter keeps a line with nothing but tokens open.
 const NO_CONTENT: &str = "A task needs content";
 
+/// Why Enter keeps the line open while Todoist cannot be reached: quick add
+/// has no uuid to make sending it again safe, so it is never queued.
+const OFFLINE: &str = "Quick add needs Todoist to read the line; try again when online";
+
 /// The open quick-add line. Its text is [`State::input`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct QuickAdd {
@@ -448,13 +452,21 @@ pub(crate) fn close_list(state: &mut State) -> bool {
 }
 
 /// Enter: shows the task at once under a temp id and asks Todoist to add
-/// it, or keeps the line open with the reason when it has no content.
+/// it, or keeps the line open with the reason when it has no content or
+/// Todoist cannot be reached.
 pub(crate) fn submit(state: &mut State, effects: &mut Vec<Effect>) -> bool {
     let text = state.input.text().trim().to_owned();
     let preview = preview(state, &text);
-    if preview.parsed.content.is_empty() {
+    let refused = if preview.parsed.content.is_empty() {
+        Some(NO_CONTENT)
+    } else if state.sync_health == super::SyncHealth::Offline {
+        Some(OFFLINE)
+    } else {
+        None
+    };
+    if let Some(reason) = refused {
         if let Some(Modal::QuickAdd(quick_add)) = state.modals.last_mut() {
-            quick_add.error = Some(NO_CONTENT);
+            quick_add.error = Some(reason);
         }
         return true;
     }

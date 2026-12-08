@@ -1,6 +1,7 @@
 //! Questions asked before something that discards unsent changes: a full
-//! re-sync drops the commands Todoist has not answered, and quitting leaves
-//! them unsent. With nothing pending neither asks.
+//! re-sync drops the commands Todoist has not answered. With nothing
+//! pending it does not ask. Quitting never asks: the cache keeps those
+//! commands and the next start sends them.
 
 use super::effect::Effect;
 use super::modal::Modal;
@@ -11,8 +12,6 @@ use super::state::State;
 pub enum Confirmed {
     /// Sync everything from scratch, dropping the commands not sent yet.
     Resync,
-    /// Quit with commands not sent yet.
-    Quit,
 }
 
 /// A question on screen: a title, the thing it is about, what saying yes
@@ -43,18 +42,9 @@ pub(super) fn resync(state: &mut State, effects: &mut Vec<Effect>) {
     }
 }
 
-/// Quits at once, or asks first while commands are pending.
-pub(super) fn quit(state: &mut State, effects: &mut Vec<Effect>) {
-    match unsent(state) {
-        None => effects.push(Effect::Quit),
-        Some(changes) => state.modals.push(Modal::Confirm(Confirm {
-            title: "Quit with unsent changes?".to_owned(),
-            subject: "Todoist has not answered every change yet.".to_owned(),
-            consequences: vec![format!("{changes} not sent yet.")],
-            verb: "quit",
-            confirmed: Confirmed::Quit,
-        })),
-    }
+/// Quits at once: the cache keeps what Todoist has not answered.
+pub(super) fn quit(effects: &mut Vec<Effect>) {
+    effects.push(Effect::Quit);
 }
 
 /// Closes the confirmation on top and runs what it asked about. Whether
@@ -67,7 +57,6 @@ pub(super) fn confirm(state: &mut State, effects: &mut Vec<Effect>) -> bool {
     state.modals.pop();
     match confirmed {
         Confirmed::Resync => state.force_full_resync(effects),
-        Confirmed::Quit => effects.push(Effect::Quit),
     }
     true
 }
@@ -84,10 +73,10 @@ pub(super) fn decline(state: &mut State) -> bool {
     }
 }
 
-/// How many commands Todoist has not answered, as `2 changes are`, or
-/// `None` when there are none.
+/// How many commands and quick adds Todoist has not answered, as `2
+/// changes are`, or `None` when there are none.
 fn unsent(state: &State) -> Option<String> {
-    match state.temp_id_pending.len() {
+    match state.pending_actions.len() {
         0 => None,
         1 => Some("1 change is".to_owned()),
         count => Some(format!("{count} changes are")),

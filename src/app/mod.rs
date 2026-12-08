@@ -81,6 +81,7 @@ pub use state::{
 };
 pub use store::{Keyed, Merged, Stamped, Store, Table};
 pub use sync::command_request;
+pub use sync::{OptimisticOp, QueuedWrite};
 pub use text_field::TextField;
 pub use triage::{
     Tally, Triage, can_start_triage, can_step as can_step_triage,

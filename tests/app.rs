@@ -371,7 +371,10 @@ fn a_rejected_recurring_completion_drops_the_pending_due() {
 
     app.handle(Event::CommandsSent {
         uuids: vec![command.uuid],
-        result: Err(ClientError::Network("offline".to_owned())),
+        result: Err(ClientError::Http {
+            status: 503,
+            message: "Service Unavailable".to_owned(),
+        }),
     })
     .unwrap();
 
@@ -434,7 +437,10 @@ fn a_failed_flush_restores_the_completed_task_and_says_so() {
 
     app.handle(Event::CommandsSent {
         uuids: vec![command.uuid.clone()],
-        result: Err(ClientError::Network("connection reset".to_owned())),
+        result: Err(ClientError::Http {
+            status: 503,
+            message: "Service Unavailable".to_owned(),
+        }),
     })
     .unwrap();
 
@@ -546,7 +552,10 @@ fn a_parked_delta_wins_over_the_rollback_snapshot() {
 
     app.handle(Event::CommandsSent {
         uuids: vec![command.uuid],
-        result: Err(ClientError::Network("offline".to_owned())),
+        result: Err(ClientError::Http {
+            status: 503,
+            message: "Service Unavailable".to_owned(),
+        }),
     })
     .unwrap();
 
@@ -554,7 +563,7 @@ fn a_parked_delta_wins_over_the_rollback_snapshot() {
     assert_eq!(milk.content, "Buy oat milk and bread");
     assert!(!milk.checked);
     let reason = app.state().rollback_reason("t-milk").map(|f| &f.kind);
-    assert_eq!(reason, Some(&ErrorKind::Offline));
+    assert_eq!(reason, Some(&ErrorKind::Server));
 }
 
 #[test]
@@ -996,15 +1005,14 @@ fn a_burst_of_merges_writes_the_cache_once_after_the_debounce() {
 }
 
 #[test]
-fn the_cache_waits_for_unanswered_commands() {
+fn the_cache_does_not_wait_for_unanswered_commands() {
     let mut app = app();
     send(&mut app, [tick(3)]);
     send(&mut app, [key('1'), key('x'), empty_delta("t2")]);
 
     let effects = send(&mut app, [tick(10)]);
 
-    assert_eq!(cache_saves(&effects), 0);
-    assert_eq!(app.state().unsaved_cache(), None);
+    assert_eq!(cache_saves(&effects), 1);
 }
 
 #[test]

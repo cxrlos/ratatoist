@@ -504,7 +504,10 @@ fn a_failed_flush_rolls_back_every_task() {
 
     app.handle(Event::CommandsSent {
         uuids: flush.iter().map(|command| command.uuid.clone()).collect(),
-        result: Err(ClientError::Network("offline".to_owned())),
+        result: Err(ClientError::Http {
+            status: 503,
+            message: "Service Unavailable".to_owned(),
+        }),
     })
     .unwrap();
 

@@ -16,7 +16,7 @@ use super::release::ReleaseState;
 use super::selection::Selection;
 use super::settings::Settings;
 use super::store::{Stamped, Store};
-use super::sync::OptimisticOp;
+use super::sync::{OptimisticOp, Unanswered};
 use super::text_field::TextField;
 use super::triage::{ListId as TriageList, Triage};
 use super::undo::UndoEntry;
@@ -171,6 +171,9 @@ pub struct State {
     /// What each command still waiting for Todoist does, as `complete "Buy
     /// oat milk"`, keyed by its uuid, to name it if it fails.
     pub(crate) pending_actions: HashMap<String, String>,
+    /// Every command Todoist has not answered, oldest first: sent, queued
+    /// while it cannot be reached, or replayed.
+    pub(crate) unanswered: Vec<Unanswered>,
     /// The writes `u` can reverse, oldest first: each flush of undoable
     /// writes the user made this session, kept while in flight and once
     /// Todoist accepted it.
@@ -267,6 +270,7 @@ impl State {
             temp_id_pending: HashMap::new(),
             pending_order: Vec::new(),
             pending_actions: HashMap::new(),
+            unanswered: Vec::new(),
             undo_stack: Vec::new(),
             parked: HashMap::new(),
             lists: RefCell::new(None),
@@ -354,6 +358,8 @@ impl State {
     /// live connection, `polling` while it is down, `idle` while both
     /// pause) and when the last sync was, as `live, synced 4s ago`; or what
     /// is wrong, as `offline` when the last sync could not reach Todoist.
+    /// While queued writes wait or replay, their count takes the place of
+    /// the time, as `offline, 3 queued` or `live, 2 queued`.
     /// `None` before anything has synced or failed, and while an error
     /// screen fills the body, which already says what is wrong.
     pub fn indicator(&self) -> Option<Indicator> {
@@ -365,13 +371,17 @@ impl State {
             SyncHealth::Failing => Some("sync failing"),
             SyncHealth::Fine => None,
         };
+        let queued = match self.queued_count() {
+            0 => None,
+            count => Some(format!("{count} queued")),
+        };
         if let Some(text) = problem {
-            return Some(Indicator {
-                text: text.to_owned(),
-                alert: true,
-            });
+            let text = match queued {
+                Some(queued) => format!("{text}, {queued}"),
+                None => text.to_owned(),
+            };
+            return Some(Indicator { text, alert: true });
         }
-        let ago = age(self.now.duration_since(self.last_sync_at.as_ref()?));
         let mode = if self.is_idle() {
             "idle"
         } else if self.live == LiveLink::Up {
@@ -379,7 +389,13 @@ impl State {
         } else {
             "polling"
         };
-        let text = format!("{mode}, synced {ago} ago");
+        let text = match queued {
+            Some(queued) => format!("{mode}, {queued}"),
+            None => {
+                let ago = age(self.now.duration_since(self.last_sync_at.as_ref()?));
+                format!("{mode}, synced {ago} ago")
+            }
+        };
         Some(Indicator { text, alert: false })
     }
 

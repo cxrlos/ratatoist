@@ -490,8 +490,8 @@ impl State {
         match action {
             Action::Quit => {
                 info!("quit requested");
-                confirm::quit(self, effects);
-                matches!(self.top_modal(), Some(Modal::Confirm(_)))
+                confirm::quit(effects);
+                false
             }
             Action::ShowScreen(screen) => {
                 let shown = self.show_screen(screen);

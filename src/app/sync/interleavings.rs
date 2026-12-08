@@ -5,10 +5,13 @@
 //! The server is a model: each change bumps a version, a sync token is the
 //! version it was read at, and a delta carries every task changed since
 //! its token. Commands may be applied, refused, or lost (applied or not)
-//! with a network error. The server handles requests in any order, and
-//! its answers reach the client in the order it handled them.
+//! with a network error, which queues them until a sync succeeds and
+//! replays them; a read may be lost too, which queues the writes after it.
+//! The server applies a command's uuid once and answers `ok` to it again.
+//! It handles requests in any order, and its answers reach the client in
+//! the order it handled them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use proptest::prelude::*;
 use proptest::test_runner::FileFailurePersistence;
@@ -73,6 +76,8 @@ fn fate() -> impl Strategy<Value = Fate> {
 struct Server {
     version: u64,
     tasks: BTreeMap<String, (u64, Task)>,
+    /// The uuids of the commands applied.
+    applied: HashSet<String>,
 }
 
 impl Server {
@@ -81,7 +86,11 @@ impl Server {
             .iter()
             .map(|id| (id.to_string(), (0, task(id, "0", false))))
             .collect();
-        Self { version: 0, tasks }
+        Self {
+            version: 0,
+            tasks,
+            applied: HashSet::new(),
+        }
     }
 
     fn change(&mut self, id: &str, edit: impl FnOnce(&mut Task)) {
@@ -93,6 +102,9 @@ impl Server {
     }
 
     fn apply(&mut self, command: &SyncCommand) {
+        if !self.applied.insert(command.uuid.clone()) {
+            return;
+        }
         let id = command.args["id"].as_str().unwrap_or_default().to_owned();
         match command.r#type.as_str() {
             "item_update" => {
@@ -250,6 +262,11 @@ impl World {
 
     fn serve(&mut self, request: Request, fate: Fate) -> Event {
         let request = match request {
+            Request::Read(_)
+                if matches!(fate, Fate::LostAfterApplying | Fate::LostBeforeApplying) =>
+            {
+                return Event::Synced(Err(ClientError::Network("offline".to_owned())));
+            }
             Request::Read(read) => {
                 return Event::Synced(Ok(Box::new(self.server.delta(&read.sync_token))));
             }
@@ -267,26 +284,35 @@ impl World {
                 result: Err(ClientError::Network("connection reset".to_owned())),
             };
         }
-        let status = match fate {
-            Fate::Refused => SyncCommandResult::Err(SyncCommandError {
-                error_code: 22,
-                error: "Item not found".to_owned(),
-            }),
+        let status = |uuid: &String| match fate {
+            Fate::Refused if !self.server.applied.contains(uuid) => {
+                SyncCommandResult::Err(SyncCommandError {
+                    error_code: 22,
+                    error: "Item not found".to_owned(),
+                })
+            }
             _ => SyncCommandResult::Ok("ok".to_owned()),
         };
+        let statuses = uuids.iter().map(|u| (u.clone(), status(u))).collect();
         let mut response = self.server.delta(&request.sync_token);
-        response.sync_status = uuids.iter().map(|u| (u.clone(), status.clone())).collect();
+        response.sync_status = statuses;
         Event::CommandsSent {
             uuids,
             result: Ok(Box::new(response)),
         }
     }
 
-    /// Serves and delivers everything still in flight, oldest first, then
-    /// one last incremental sync.
+    /// Serves and delivers everything still in flight, oldest first, with
+    /// a sync whenever writes wait in the queue, then one last incremental
+    /// sync.
     fn settle(&mut self) {
-        while !self.to_server.is_empty() || !self.to_client.is_empty() {
-            if self.to_server.is_empty() {
+        while !self.to_server.is_empty()
+            || !self.to_client.is_empty()
+            || self.state.has_queued_writes()
+        {
+            if self.to_server.is_empty() && self.to_client.is_empty() {
+                self.run(Step::Sync);
+            } else if self.to_server.is_empty() {
                 self.run(Step::Deliver);
             } else {
                 self.run(Step::Serve {
@@ -296,6 +322,7 @@ impl World {
             }
         }
         assert!(self.state.temp_id_pending.is_empty());
+        assert_eq!(self.state.queued_count(), 0);
         self.run(Step::Sync);
         self.run(Step::Serve {
             pick: 0,

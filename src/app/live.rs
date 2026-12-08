@@ -83,11 +83,13 @@ pub(super) fn sync_due(state: &mut State, effects: &mut Vec<Effect>) {
 }
 
 /// Polls on a tick, once `state.now` is the tick's time: a sync every
-/// [`POLL_INTERVAL`] while the live connection is not up, the account is
-/// loaded and the session is not idle. The first tick that polls only
-/// starts the interval.
+/// [`POLL_INTERVAL`] while the live connection is not up or writes are
+/// queued, the account is loaded and the session is not idle. The first
+/// tick that polls only starts the interval.
 pub(super) fn tick(state: &mut State, effects: &mut Vec<Effect>) {
-    let polls = state.live != LiveLink::Up && state.account_loaded() && !state.is_idle();
+    let polls = (state.live != LiveLink::Up || state.has_queued_writes())
+        && state.account_loaded()
+        && !state.is_idle();
     if !polls {
         state.poll_due = None;
         return;

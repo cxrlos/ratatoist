@@ -9,7 +9,7 @@ pub struct SyncRequest {
     pub commands: Vec<SyncCommand>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SyncCommand {
     pub r#type: String,
     #[serde(skip_serializing_if = "Option::is_none")]

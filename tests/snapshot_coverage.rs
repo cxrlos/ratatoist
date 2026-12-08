@@ -69,8 +69,8 @@ const SNAPSHOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Confirm",
-        "confirm__the_quit_confirm_at_120x36",
-        "confirm__the_quit_confirm_at_80x24",
+        "confirm__the_resync_confirm_at_120x36",
+        "confirm__the_resync_confirm_at_80x24",
     ),
     (
         "Messages",
@@ -144,7 +144,7 @@ fn every_modal() -> Vec<Modal> {
             subject: String::new(),
             consequences: Vec::new(),
             verb: "",
-            confirmed: Confirmed::Quit,
+            confirmed: Confirmed::Resync,
         }),
         Modal::Messages { scroll: 0 },
         Modal::Prompt(Prompt {

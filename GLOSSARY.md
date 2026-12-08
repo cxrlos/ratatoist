@@ -157,7 +157,7 @@ A sync with the last sync token, which answers only with what changed since.
 _Avoid_: delta sync, partial sync, refresh
 
 **Cache**:
-The account as last synced, with its sync token and user, kept in `cache.json` so a start paints at once and runs an incremental sync.
+The account as last synced, with its sync token and user, every optimistic write applied and every command Todoist has not answered, kept in `cache.json` so a start paints at once, runs an incremental sync and then replays those commands.
 _Avoid_: database, offline data
 
 **Live connection**:
@@ -165,7 +165,7 @@ The WebSocket through which Todoist says that something changed, with no data; e
 _Avoid_: push, stream, realtime
 
 **Polling**:
-An incremental sync every 60 seconds while the live connection is down.
+An incremental sync every 60 seconds while the live connection is down or writes are queued.
 _Avoid_: refresh, auto-sync
 
 **Command**:
@@ -176,8 +176,12 @@ _Avoid_: mutation, request, action (an entry in the key registry)
 A change ratatoist shows at once, before Todoist confirms it, remembering what it replaced.
 _Avoid_: optimistic update, pending edit
 
+**Queued write**:
+An optimistic write whose command could not reach Todoist, or was made while it could not, kept applied and sent again in order, with the same uuid, after the next sync that succeeds.
+_Avoid_: offline edit, pending edit, outbox
+
 **Rollback**:
-Restoring what an optimistic write replaced, after Todoist rejects the command or it never arrives.
+Restoring what an optimistic write replaced, after Todoist rejects the command or answers its flush with an error.
 _Avoid_: revert, undo (the user's own action)
 
 **Undo**:
