@@ -24,5 +24,5 @@ expression: app.backend()
 "│                                                                              │"
 "└──────────────────────────────────────────────────────────────────────────────┘"
 " Move │ j down  k up  gg top  G bottom  C-d/C-u page  h/l pane                  "
-" Do   │ Esc unmark all  Enter open  o browser  y copy  ? keys  : palette        "
+" Do   │ Esc unmark all  Enter open  ? keys  : palette  / search  u undo  q quit "
 " View │ V mark  z fold  f filter  vs sort  x complete  a add  p priority  d due "
