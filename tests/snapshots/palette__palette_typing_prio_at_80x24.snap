@@ -10,8 +10,8 @@ expression: text(&app)
 │ │ Change the priority                                                    p │3│
 │ │ Move the task to another project or section                            m │4│
 │ │ Complete the task, or reopen it                                        x │4│
+│ │ Step through this list one task at a time                              T │ │
 │ │ Edit the description                                                   E │ │
-│ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

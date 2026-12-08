@@ -11,8 +11,8 @@ expression: text(&app)
 ┃    ○ Book the train │ Focus the pane on the right                                            l │                     │
 ┃  ○ Read the reading-│ Move the task to another project or section                            m │                     │
 ┃                     │ Complete the task, or reopen it                                        x │                     │
+┃                     │ Step through this list one task at a time                              T │                     │
 ┃                     │ Edit the description                                                   E │                     │
-┃                     │                                                                          │                     │
 ┃                     │                                                                          │                     │
 ┃                     │                                                                          │                     │
 ┃                     │                                                                          │                     │

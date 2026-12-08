@@ -1,0 +1,28 @@
+---
+source: tests/triage.rs
+expression: "fresh_screen(&mut end_card(80, 24))"
+---
+ [1] Inbox │ [2] │ [3] │ [4] │ [5] │ [6]                 polling, synced 0s ago 
+┏Triage Inbox · 8 of 8━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃All 8 done                                                                    ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰  8 of 8 · 1 completed · 1 moved · 6 skipped              ┃
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+ Move │ j next     │ k previous │ Esc leave                                     
+ Do   │ x complete │ p priority │ L labels   │ m move │ t due                   
+ Edit │ e/E edit   │ c comment  │ D deadline │ u undo

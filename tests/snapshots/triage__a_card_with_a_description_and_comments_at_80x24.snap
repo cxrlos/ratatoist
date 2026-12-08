@@ -1,0 +1,28 @@
+---
+source: tests/triage.rs
+expression: "fresh_screen(&mut card_with_comments(80, 24))"
+---
+ [1] Inbox │ [2] │ [3] │ [4] │ [5] │ [6]                 polling, synced 0s ago 
+┏Triage Inbox · 1 of 8━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃Call the plumber about the leaking tap                                        ┃
+┃                                                                              ┃
+┃State     ○ Open                                                              ┃
+┃Priority  ▮▮▯ P2                                                              ┃
+┃Due       today (Mon Nov 23)                                                  ┃
+┃Duration  15 min                                                              ┃
+┃Reminders today 14:00                                                         ┃
+┃Labels    phone                                                               ┃
+┃                                                                              ┃
+┃The kitchen tap drips all night.                                              ┃
+┃Ask whether Thursday morning works.                                           ┃
+┃                                                                              ┃
+┃Comments (1)                                                                  ┃
+┃Mara Quill (you) · 14 hours ago                                               ┃
+┃  They open at 8:30.                                                          ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  1 of 8 · 0 completed · 0 moved · 0 skipped              ┃
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+ Move │ j next     │ k previous │ Esc leave                                     
+ Do   │ x complete │ p priority │ L labels   │ m move │ t due                   
+ Edit │ e/E edit   │ c comment  │ D deadline │ u undo
