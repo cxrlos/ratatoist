@@ -4,7 +4,7 @@
 
 These are ratatoist's default keys, in the `vim` preset and in the `standard` preset that `[keys] preset = "standard"` picks. Keys are written in the vim notation `config.toml` uses, and each table heading names the config table that rebinds its actions; see [Configuration](config.md#keys).
 
-The projects pane takes the Projects keys, then the Projects and Labels keys. Everywhere keys apply under all of them, and an overlay takes only the Overlays keys.
+The projects pane takes the Projects keys, then the Projects and Filters & labels keys. Everywhere keys apply under all of them, and an overlay takes only the Overlays keys.
 
 While the quick-add line or a prompt is open, a character typed without Ctrl or Alt goes into its text instead of running a key, and so do `<Backspace>`, `<Delete>`, `<Left>`, `<Right>`, `<Home>`, `<End>`, `<C-w>` (delete the word before the cursor), `<C-u>` (clear the line) and pasted text. The search, palette and picker filter queries take typed characters, `<Backspace>`, `<C-w>` and `<C-u>` the same way, typed at their end; in a picker, a digit that picks an entry picks it. Esc still closes the overlay without sending anything (over the quick-add line, the first Esc closes an open completion list), and Enter submits.
 
@@ -104,7 +104,7 @@ While the quick-add line or a prompt is open, a character typed without Ctrl or 
 | `start-triage` | `T` | `T` | Step through this list one task at a time |
 | `load-older-activity` |  |  | Load older activity |
 
-## Projects and Labels (`[keys.browse]`)
+## Projects and Filters & labels (`[keys.browse]`)
 
 | Action | Keys (vim) | Keys (standard) | Description |
 | --- | --- | --- | --- |

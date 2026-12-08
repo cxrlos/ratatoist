@@ -612,7 +612,7 @@ impl State {
         })
     }
 
-    /// The labels of the Labels screen; see [`State::build_label_rows`].
+    /// The labels of the Filters & labels screen; see [`State::build_label_rows`].
     pub fn label_rows(&self) -> Vec<LabelRow> {
         self.with_lists(|lists| lists.label_rows.clone())
     }

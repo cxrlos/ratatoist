@@ -19,7 +19,7 @@ pub(crate) fn open(state: &mut State) -> bool {
 }
 
 /// The label picker's title, entries, the entries to mark and the entries
-/// on only some of the tasks: every label the Labels screen lists (the
+/// on only some of the tasks: every label the Filters & labels screen lists (the
 /// user's own, favourites first, then shared ones), then any other label on
 /// the tasks, so none is dropped unseen. For the task [`State::edit_task`]
 /// names its labels are marked; for the marked tasks, a label on all of

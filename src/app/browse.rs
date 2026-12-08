@@ -58,7 +58,7 @@ impl TreeRow {
     }
 }
 
-/// One row of the Labels screen.
+/// One row of the Filters & labels screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LabelRow {
     pub name: String,
@@ -373,7 +373,7 @@ impl State {
         true
     }
 
-    /// From a list opened on Projects or Labels back to its tree, focused
+    /// From a list opened on Projects or Filters & labels back to its tree, focused
     /// on the project or label it listed.
     pub(crate) fn back_to_browse(&mut self) {
         if self.screen == Screen::Projects

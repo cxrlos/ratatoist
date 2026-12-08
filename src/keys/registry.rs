@@ -211,7 +211,7 @@ const LIST: &[Context] = &[Context::List];
 const DETAIL: &[Context] = &[Context::Detail];
 const PANES: &[Context] = &[Context::List, Context::Detail];
 /// Moves go through every list: tasks, the detail's rows, the Projects and
-/// Labels screens, and the Analytics screen's lines.
+/// Filters & labels screens, and the Analytics screen's lines.
 const MOVES: &[Context] = &[
     Context::List,
     Context::Detail,
@@ -1493,7 +1493,7 @@ fn search_hits(state: &State, search: &app::Search) -> usize {
 
 /// Whether Esc has something to close or step back from: an overlay,
 /// triage, the detail, a list filter, or a list opened from Projects or
-/// Labels.
+/// Filters & labels.
 fn can_close(state: &State) -> bool {
     state.top_modal().is_some()
         || state.triage.is_some()

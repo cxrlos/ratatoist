@@ -28,7 +28,7 @@ pub enum Context {
     List,
     /// A task's detail.
     Detail,
-    /// The Projects and Labels screens.
+    /// The Projects and Filters & labels screens.
     Browse,
     /// The Projects screen, ahead of [`Context::Browse`] there.
     Projects,
@@ -86,7 +86,7 @@ impl Context {
             Context::Global => "Everywhere",
             Context::List => "Task list",
             Context::Detail => "Task detail",
-            Context::Browse => "Projects and Labels",
+            Context::Browse => "Projects and Filters & labels",
             Context::Projects => "Projects",
             Context::Upcoming => "Upcoming",
             Context::Selection => "Selected tasks",

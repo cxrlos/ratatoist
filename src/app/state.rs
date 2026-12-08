@@ -61,7 +61,7 @@ pub struct State {
     pub selected_project: usize,
     pub selected_task: usize,
     /// The pane that takes keys: a task list, the focused task's detail, or
-    /// the tree of the Projects or Labels screen.
+    /// the tree of the Projects or Filters & labels screen.
     pub active_pane: Pane,
     /// From this many columns on, a task list and the detail of its focused
     /// task show side by side; below it the focused pane fills the body.
@@ -138,7 +138,7 @@ pub struct State {
     pub tree_focus: Option<TreeItem>,
     /// The filter or label Filters & labels focuses, by id or name.
     pub label_focus: Option<LabelsItem>,
-    /// The label whose tasks the list on the Labels screen shows.
+    /// The label whose tasks the list on the Filters & labels screen shows.
     pub opened_label: Option<String>,
     /// Projects whose last write was rolled back, with why, until they
     /// change again.
@@ -580,7 +580,7 @@ impl Sort {
     }
 }
 
-/// What takes keys on the screen: the tree of the Projects or Labels
+/// What takes keys on the screen: the tree of the Projects or Filters & labels
 /// screen, a task list, or the focused task's detail.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pane {
