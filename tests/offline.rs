@@ -895,3 +895,36 @@ fn a_restart_shows_a_queued_recurring_completion_pending() {
 
     assert_eq!(app.state().pending_due("t-milk"), Some("every day"));
 }
+
+fn connected() -> Event {
+    Event::Live(ratatoist::todoist::LiveMessage::Connected)
+}
+
+fn tick(after_secs: i64) -> Event {
+    Event::Tick {
+        now: now() + jiff::SignedDuration::from_secs(after_secs),
+    }
+}
+
+#[test]
+fn a_replay_in_flight_shows_live_with_its_count() {
+    let mut app = offline();
+    send(&mut app, [connected(), key('x'), key('x')]);
+
+    send(&mut app, [synced()]);
+
+    assert_eq!(indicator(&app), "live, 2 queued");
+}
+
+#[test]
+fn queued_writes_poll_while_the_live_connection_is_up() {
+    let mut app = offline();
+    send(&mut app, [connected(), key('x')]);
+
+    let effects = send(&mut app, [tick(1), tick(62)]);
+
+    assert!(
+        effects.iter().any(|e| matches!(e, Effect::Sync(_))),
+        "{effects:?}"
+    );
+}
