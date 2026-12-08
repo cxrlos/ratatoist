@@ -91,7 +91,8 @@ pub fn can_load_older_activity(state: &State) -> bool {
 }
 
 /// The log on screen: the activity overlay's under the palette or a
-/// which-key popup, else the task whose detail shows.
+/// which-key popup, else the triage card's task or the task whose detail
+/// shows.
 pub fn on_screen(state: &State) -> Option<ActivityObject> {
     for modal in state.modals.iter().rev() {
         match modal {
@@ -105,7 +106,8 @@ pub fn on_screen(state: &State) -> Option<ActivityObject> {
     let detail_shows = !state.loading
         && state.load_error.is_none()
         && state.screen != Screen::Analytics
-        && (state.active_pane == Pane::Detail
+        && (state.triage.is_some()
+            || state.active_pane == Pane::Detail
             || (state.active_pane == Pane::Tasks && state.is_wide()));
     if !detail_shows {
         return None;

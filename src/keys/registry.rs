@@ -1260,7 +1260,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         label: "older activity",
         group: Group::Screen,
         hint: None,
-        contexts: &[Context::Detail, Context::Overlay],
+        contexts: &[Context::Detail, Context::Triage, Context::Overlay],
         overlays: &[OverlayKind::Activity],
         default_keys: &[],
         available: app::can_load_older_activity,

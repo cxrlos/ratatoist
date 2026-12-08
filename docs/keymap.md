@@ -176,6 +176,7 @@ While the quick-add line or a prompt is open, a character typed without Ctrl or 
 | `due-tomorrow` | `tm` | `tm` | Move the due date to tomorrow |
 | `due-next-week` | `tw` | `tw` | Move the due date to next Monday |
 | `due-none` | `tn` | `tn` | Remove the due date |
+| `load-older-activity` |  |  | Load older activity |
 | `open-in-browser` | `o` | `o` | Open the task or project in Todoist's web app |
 | `copy-url` | `yu` | `yu` | Copy the link to the task or project |
 | `copy-content` | `yt` | `yt` | Copy the task's content or the project's name |
