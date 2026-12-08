@@ -24,7 +24,6 @@ futures-util = "0.3.34"
 jiff = { version = "0.2.42", features = ["serde"] }
 keyring-core = "1.0.1"
 nucleo-matcher = "0.3.1"
-# Never wikilinks: versions before 0.13.6 parse them in exponential time.
 pulldown-cmark = { version = "0.13.6", default-features = false }
 rand = "0.10"
 ratatui = "0.30"

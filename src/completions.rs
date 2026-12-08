@@ -15,8 +15,6 @@ pub fn script(shell: CompletionShell) -> Vec<u8> {
         CompletionShell::Zsh => Shell::Zsh,
         CompletionShell::Fish => Shell::Fish,
     };
-    // Built in memory: clap_complete panics when its writer fails, and stdout
-    // fails on a closed pipe.
     let mut script = Vec::new();
     clap_complete::generate(shell, &mut Cli::command(), BIN_NAME, &mut script);
     script

@@ -760,8 +760,8 @@ impl<C: TodoistClient> Outside<'_, C> {
                     warn!("{error:#}");
                 }
             }
-            // `drive` runs the editor itself, as it needs the app to redraw,
-            // and copies itself, as the answer goes straight back to the app.
+            // `drive` runs the editor itself: it needs the app to redraw. It
+            // copies too.
             Effect::OpenEditor { .. } | Effect::EditConfig { .. } | Effect::Copy(_) => {}
         }
         ControlFlow::Continue(())
