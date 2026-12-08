@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0](https://github.com/cxrlos/ratatoist/compare/v0.9.0...v0.10.0) - 2026-12-08
+
+### Added
+
+- Filters & labels (tab 5, formerly Labels) lists your saved Todoist
+filters first; Enter opens one as a task list, with one group for each
+comma-separated part of its query. `F` runs any filter query from
+anywhere (`today | overdue, @phone`) and shows Todoist's message when it
+does not understand the query. Filter lists update as your tasks change.
+- Change several tasks at once: `V` marks the focused task, then `V` or
+Space marks more and Esc clears. `x`, `p`, `L`, `m`, `d` and the `t`
+keys apply to every marked task, and one `u` undoes the whole change.
+The label picker shows `[-]` for a label only some of them have.
+- Triage: `T` on any task list steps through its tasks one at a time on
+a full-width card, with the keys you already use (`x`, `t…`, `m`, `p`,
+`L`, `D`, `e`, `c`). `j` and `k` move between tasks, completing, moving
+or rescheduling moves on, and Esc keeps your place for when you come
+back.
+- Analytics (tab 6): karma and its trend, today's and this week's goals,
+current and longest streaks, the last 7 days, 4 weeks as a sparkline,
+and a 12-week heatmap of completed tasks. Karma is hidden when you
+turned it off in Todoist.
+- Activity: a task's detail (Enter) ends with what changed on it and who
+changed it, and `A` on the Projects screen shows a project's activity.
+Older entries load as you scroll; your plan's limit is shown where the
+log ends.
+- Writes made offline are no longer rolled back: they stay on screen,
+the sync indicator counts them (`offline, 3 queued`), and they are sent
+in order once Todoist answers again, even after a restart. Your newest
+change to a field always wins. `q` quits at once and keeps them for the
+next start. Quick add still needs a connection.
+- The release notice now shows at 120 columns, the tab titles shrinking
+to their numbers to make room.
+- The cache format changed, so the first start after upgrading runs one
+full sync.
+
 ## [0.9.0](https://github.com/cxrlos/ratatoist/compare/v0.8.0...v0.9.0) - 2026-12-03
 
 ### Added
