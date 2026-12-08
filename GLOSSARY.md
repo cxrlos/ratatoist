@@ -97,7 +97,7 @@ A query in Todoist's filter syntax, a saved Filter's or one typed after `F`. Tod
 _Avoid_: search, filter on its own
 
 **Filter list**:
-The task list a Filter query opens: one group per part, headed by that part, in the order typed, with the tasks Todoist answered. It lives for the session only and runs again when a sync changes the tasks.
+The task list a Filter query opens: a group per part, headed by that part, in the order typed, with the tasks Todoist answered; a part with no tasks left after the list filter shows no group. It lives for the session only and runs again when a sync changes the tasks.
 _Avoid_: view, saved search, results page
 
 **Filters & labels**:
@@ -135,7 +135,7 @@ How many tasks the user means to complete in a day (the daily goal) or a week (t
 _Avoid_: target, quota
 
 **Streak**:
-A run of consecutive days or weeks in which the user met the goal; Todoist keeps the current one and the longest, each with its first and last day.
+An unbroken stretch of days or weeks in which the user met the goal; Todoist keeps the current one and the longest, each with its first and last day.
 _Avoid_: chain, run
 
 **Completion history**:
