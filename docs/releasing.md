@@ -13,7 +13,7 @@ Both release-plz jobs run with a GitHub App token, not `GITHUB_TOKEN`, because e
 
 Targets: `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-apple-darwin`, `aarch64-apple-darwin`. Linux and macOS only; Windows is not supported. dist builds `aarch64-apple-darwin` on `macos-15` (`[dist.github-custom-runners]`), because its default runner is retired.
 
-Each release carries one `.tar.xz` archive per target, `ratatoist-<target>.tar.xz`, holding `ratatoist-<target>/` with the `ratatoist` binary, both licenses, `README.md` and `CHANGELOG.md`. Next to each archive is its `.sha256`, plus `source.tar.gz` and its `.sha256`, `sha256.sum`, the shell installer `ratatoist-installer.sh` and the Homebrew formula `ratatoist.rb`. Release binaries are built with `[profile.dist]` in `Cargo.toml` (the release profile with thin LTO). The install channels are:
+Each release carries one `.tar.xz` archive per target, `ratatoist-<target>.tar.xz`, holding `ratatoist-<target>/` with the `ratatoist` binary, both licenses, `README.md`, `CHANGELOG.md`, and the completion scripts and man pages from `assets/` under `completions/` and `man/` (dist's `include` in `dist-workspace.toml`). dist 0.34.0's Homebrew formula installs only the binary into `bin`; everything else in the archive but the docs goes to `pkgshare` (`share/ratatoist/completions` and `share/ratatoist/man`), so Homebrew links neither into its completion or man folders. Next to each archive is its `.sha256`, plus `source.tar.gz` and its `.sha256`, `sha256.sum`, the shell installer `ratatoist-installer.sh` and the Homebrew formula `ratatoist.rb`. Release binaries are built with `[profile.dist]` in `Cargo.toml` (the release profile with thin LTO). The install channels are:
 
 ```bash
 cargo install --locked ratatoist
@@ -163,7 +163,7 @@ for f in *.tar.xz; do sha256sum -c "$f.sha256"; done
 tar -tJf ratatoist-x86_64-unknown-linux-gnu.tar.xz
 ```
 
-I check that the tag points to the release commit on `main`, crates.io shows `X.Y.Z`, the release has the four archives with their `.sha256`, `source.tar.gz` with its `.sha256`, `sha256.sum`, `ratatoist-installer.sh` and `ratatoist.rb`, every checksum says `OK`, and each archive holds `ratatoist-<target>/ratatoist`, both licenses, `README.md` and `CHANGELOG.md`. Then the installers:
+I check that the tag points to the release commit on `main`, crates.io shows `X.Y.Z`, the release has the four archives with their `.sha256`, `source.tar.gz` with its `.sha256`, `sha256.sum`, `ratatoist-installer.sh` and `ratatoist.rb`, every checksum says `OK`, and each archive holds `ratatoist-<target>/ratatoist`, both licenses, `README.md`, `CHANGELOG.md`, `completions/` (`ratatoist.bash`, `_ratatoist`, `ratatoist.fish`) and `man/` (`ratatoist.1` and a `ratatoist-<subcommand>.1` per subcommand). Then the installers:
 
 ```bash
 curl --proto '=https' --tlsv1.2 -LsSf \

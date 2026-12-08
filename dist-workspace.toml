@@ -17,6 +17,9 @@ publish-jobs = ["homebrew"]
 targets = ["aarch64-apple-darwin", "aarch64-unknown-linux-gnu", "x86_64-apple-darwin", "x86_64-unknown-linux-gnu"]
 # Path that installers should place binaries in
 install-path = "CARGO_HOME"
+# Extra files for each archive: the completion scripts and man pages that
+# tests/generated_assets.rs keeps in step with the CLI
+include = ["assets/completions", "assets/man"]
 # Whether to install an updater program
 install-updater = false
 # Create the GitHub Release in the host job, once, after every artifact is built
