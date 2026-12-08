@@ -97,6 +97,29 @@ gh api repos/cxrlos/ratatoist/rulesets/27865560 \
   --jq '.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context'
 ```
 
+## Releasing 1.0.0
+
+`features_always_increment_minor` makes release-plz propose the next `0.x` minor for a milestone's `feat`, and a breaking commit on `0.x` also bumps only the minor, so no commit on `main` makes it propose `1.0.0`. I set the version on release-plz's own release PR instead, so release-plz still writes the version and the changelog:
+
+1. Merge the milestone's umbrella PR. release-plz opens its release PR proposing `0.11.0`.
+2. Before anything else lands on `main` (each push to `main` rewrites the release PR's branch), check out the release PR and set the version:
+
+   ```bash
+   gh pr list -R cxrlos/ratatoist --search 'chore: release' --state open
+   gh pr checkout <N>
+   release-plz set-version ratatoist@1.0.0
+   git diff --stat
+   cargo build --locked
+   git commit -am "chore: release v1.0.0"
+   git push
+   gh pr edit <N> --title "chore: release v1.0.0"
+   ```
+
+   `set-version` changes three files: the version in `Cargo.toml` and `Cargo.lock`, and the newest section's heading and compare link in `CHANGELOG.md`, keeping its notes. `git diff --stat` must list only those.
+3. Wait for CI on the release PR, then merge it. release-plz publishes `1.0.0`, tags `v1.0.0`, and dist releases it as usual.
+
+After `1.0.0` is out, `features_always_increment_minor` does nothing (on `1.x` a `feat` bumps the minor anyway), so a `chore` PR deletes it from `release-plz.toml` and rewrites this page's opening paragraph: from `1.0.0` on, a `fix` bumps the patch version, a `feat` the minor version, and a breaking change (`!` or `BREAKING CHANGE:`) the major version.
+
 ## First release (0.6.0)
 
 `ratatoist` is not on crates.io yet, so the first publish is mine. Setup steps 1 to 4 come first.
