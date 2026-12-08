@@ -92,6 +92,10 @@ impl<'t> Renderer<'t> {
             Event::End(tag) => self.end(tag),
             Event::Text(text) => self.text(&text),
             Event::Code(code) => {
+                if let Some((_, alt)) = &mut self.image {
+                    alt.push_str(&code);
+                    return;
+                }
                 if let Some(link) = &mut self.link {
                     link.text.push_str(&code);
                 }
@@ -717,6 +721,11 @@ mod tests {
             style_of(&lines, " (https://x.example)"),
             theme.markdown_url()
         );
+    }
+
+    #[test]
+    fn inline_code_in_image_alt_text_joins_the_alt() {
+        assert_eq!(rendered("![a `b` c](u)", 80), ["[image: a b c] u"]);
     }
 
     #[test]
