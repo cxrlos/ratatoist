@@ -218,7 +218,7 @@ fn y_on_a_projects_row_copies_the_project() {
 }
 
 #[test]
-fn with_tasks_marked_o_and_y_do_nothing_and_are_muted_in_the_bar() {
+fn with_tasks_marked_o_and_y_do_nothing_and_the_y_popup_mutes_the_copies() {
     let mut app = demo();
     keys(&mut app, "V");
     assert!(!app.state().selection.is_empty());
@@ -227,25 +227,41 @@ fn with_tasks_marked_o_and_y_do_nothing_and_are_muted_in_the_bar() {
     assert_eq!(keys(&mut app, "yu"), []);
     assert!(!app.state().selection.is_empty());
 
+    keys(&mut app, "y");
     let muted = Some(app.state().theme().muted);
-    assert_eq!(bar_fg(&app, "o browser"), muted, "{}", screen(&app));
-    assert_eq!(bar_fg(&app, "y copy"), muted, "{}", screen(&app));
+    for copy in COPIES {
+        assert_eq!(fg_of(&app, copy), muted, "{}", screen(&app));
+    }
 }
 
 #[test]
-fn with_nothing_marked_o_and_y_are_accented_in_the_bar() {
-    let app = demo();
+fn with_nothing_marked_the_y_popup_shows_the_copies_available() {
+    let mut app = demo();
 
-    let accent = Some(app.state().theme().accent);
-    assert_eq!(bar_fg(&app, "o browser"), accent, "{}", screen(&app));
-    assert_eq!(bar_fg(&app, "y copy"), accent, "{}", screen(&app));
+    keys(&mut app, "y");
+
+    let muted = Some(app.state().theme().muted);
+    for copy in COPIES {
+        let fg = fg_of(&app, copy);
+        assert!(
+            fg.is_some() && fg != muted,
+            "{copy}: {fg:?}\n{}",
+            screen(&app)
+        );
+    }
 }
 
-/// The colour of the first cell of `text` in the bottom bar's three rows.
-fn bar_fg(app: &App<TestBackend>, text: &str) -> Option<Color> {
+/// The descriptions the which-key popup lists after `y`.
+const COPIES: [&str; 3] = [
+    "Copy the link to the task or project",
+    "Copy the task's content or the project's name",
+    "Copy a Markdown link to the task or project",
+];
+
+/// The colour of the first cell of `text` on screen.
+fn fg_of(app: &App<TestBackend>, text: &str) -> Option<Color> {
     let buffer = app.backend().buffer();
-    let height = buffer.area.height;
-    (height - 3..height).find_map(|y| {
+    (0..buffer.area.height).find_map(|y| {
         let line: String = (0..buffer.area.width)
             .map(|x| buffer[(x, y)].symbol().to_owned())
             .collect();
