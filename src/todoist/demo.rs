@@ -1787,7 +1787,8 @@ fn items(at: &Dates) -> Vec<Item> {
         .labels(&["review"]),
         task(at, "t-notes", "p-harbor", "Release notes for 2.4")
             .p(3)
-            .due(at.on(2)),
+            .due(at.on(2))
+            .describe(RELEASE_NOTES),
         task(
             at,
             "t-certificate",
@@ -1810,6 +1811,23 @@ fn items(at: &Dates) -> Vec<Item> {
         task(at, "t-backlog", "p-harbor", "Tidy the backlog").labels(&["someday"]),
     ]
 }
+
+/// The description of "Release notes for 2.4": every Markdown construct a
+/// description can hold.
+const RELEASE_NOTES: &str = "## Harbor 2.4
+Ferries show **live departures** and *delay reasons*.
+~~Offline maps~~ move to 2.5. Run `harbor sync` first.
+> Ship only after QA signs off.
+
+- **出港時刻** in Japanese
+- Tidal warnings
+
+1. Draft the notes
+2. Send them for [review](https://example.com/harbor/2.4)
+
+```
+harbor release 2.4
+```";
 
 fn notes(at: &Dates) -> Vec<Value> {
     let note = |id: &str, task_id: &str, author: &str, posted: String, content: &str| {
@@ -1878,6 +1896,13 @@ fn notes(at: &Dates) -> Vec<Value> {
             USER,
             at.timestamp(-1, "18:02"),
             "Thanks! Taking it first thing.",
+        ),
+        note(
+            "n-10",
+            "t-notes",
+            INES,
+            at.timestamp(-1, "15:20"),
+            "The empty timetable fix needs this guard:\n\n```\nif timetable.is_empty() {\n    return Vec::new();\n}\n```\n\nDetails in [the crash report](https://example.com/harbor/crash).",
         ),
         note(
             "n-9",

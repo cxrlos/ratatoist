@@ -11,6 +11,7 @@ mod error;
 pub mod hints;
 pub mod icons;
 pub mod list;
+mod markdown;
 mod messages;
 pub mod palette;
 pub mod picker;

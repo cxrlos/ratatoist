@@ -12,7 +12,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use super::list::{self, Focus};
-use super::{activity, dates, prompt, style, text};
+use super::{activity, dates, markdown, prompt, style, text};
 use crate::app::{Prompt, PromptField, State, plan_has_activity};
 use crate::todoist::ActivityObject;
 use crate::todoist::model::{Comment, Priority, Task};
@@ -192,9 +192,7 @@ fn build(
     if task.description.trim().is_empty() {
         lines.push(Line::styled("No description.", muted));
     } else {
-        for paragraph in task.description.lines() {
-            lines.extend(wrap(&plain(paragraph), width, &[], &[]));
-        }
+        lines.extend(markdown::render(&task.description, width, theme));
     }
 
     lines.extend(subtask_lines(state, task, width));
@@ -402,8 +400,12 @@ fn comment_lines(state: &State, comment: &Comment, width: u16) -> Vec<Line<'stat
     }
     let mut lines = wrap(&header, width, &[], &[]);
     let indent = [(BODY_INDENT.to_owned(), Style::new())];
-    for paragraph in comment.content.lines() {
-        lines.extend(wrap(&plain(paragraph), width, &indent, &indent));
+    let indent_width = u16::try_from(text::width(BODY_INDENT)).unwrap_or(width);
+    let body_width = width.saturating_sub(indent_width);
+    for line in markdown::render(&comment.content, body_width, state.theme()) {
+        let mut spans = vec![Span::raw(BODY_INDENT)];
+        spans.extend(line.spans);
+        lines.push(Line::from(spans));
     }
     if let Some(attachment) = &comment.attachment {
         let name = ["file_name", "file_url"]
