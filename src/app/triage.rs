@@ -169,11 +169,11 @@ fn open_ids(state: &State) -> Vec<String> {
         .collect()
 }
 
-/// Whether `T` can start triage on the list on screen: a task list with an
-/// open task, and no task marked.
+/// Whether `T` can start triage on the list on screen, from the list or
+/// its detail: a task list with an open task, and no task marked.
 pub fn can_start_triage(state: &State) -> bool {
     state.triage.is_none()
-        && state.active_pane == Pane::Tasks
+        && matches!(state.active_pane, Pane::Tasks | Pane::Detail)
         && state.selection.is_empty()
         && ListId::of(state).is_some()
         && !open_ids(state).is_empty()

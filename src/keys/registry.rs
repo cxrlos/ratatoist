@@ -1028,7 +1028,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         label: "triage",
         group: Group::Screen,
         hint: None,
-        contexts: LIST,
+        contexts: PANES,
         overlays: &[],
         default_keys: &[&[Key::char('T')]],
         available: app::can_start_triage,

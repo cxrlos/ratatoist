@@ -101,6 +101,7 @@ While the quick-add line or a prompt is open, a character typed without Ctrl or 
 | `due-next-week` | `tw` | `tw` | Move the due date to next Monday |
 | `due-none` | `tn` | `tn` | Remove the due date |
 | `postpone-overdue` | `to` | `to` | Move every overdue task to today |
+| `start-triage` | `T` | `T` | Step through this list one task at a time |
 | `load-older-activity` |  |  | Load older activity |
 
 ## Projects and Labels (`[keys.browse]`)

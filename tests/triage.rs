@@ -8,7 +8,9 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use insta::assert_snapshot;
 use jiff::Zoned;
 use jiff::tz::TimeZone;
-use ratatoist::app::{App, Effect, Event, Modal, Screen, State, triage_card_task, triage_tally};
+use ratatoist::app::{
+    App, Effect, Event, Modal, Pane, Screen, State, triage_card_task, triage_tally,
+};
 use ratatoist::runtime::{UiSettings, initial_state_from};
 use ratatoist::todoist::TodoistClient;
 use ratatoist::todoist::demo::{self, DemoClient};
@@ -659,6 +661,22 @@ fn r_ends_triage_and_forgets_every_kept_place() {
 #[test]
 fn a_cache_dropped_for_another_user_ends_triage_and_forgets_every_kept_place() {
     let mut app = cached_for_someone_else();
+#[test]
+fn t_from_a_list_s_detail_starts_triage_on_that_list() {
+    for (columns, rows) in [(120, 36), (80, 24)] {
+        let mut app = demo_at(columns, rows);
+        let ids = open_ids(&app);
+        send(&mut app, [press(KeyCode::Enter)]);
+        assert_eq!(app.state().active_pane, Pane::Detail);
+
+        keys(&mut app, "T");
+
+        let triage = app.state().triage.as_ref().expect("triage started");
+        assert_eq!(triage.task_ids(), ids.as_slice());
+        assert_eq!(card(&app).as_deref(), Some(ids[0].as_str()));
+    }
+}
+
     let ids = open_ids(&app);
     keys(&mut app, "Tj");
     send(&mut app, [press(KeyCode::Esc)]);
