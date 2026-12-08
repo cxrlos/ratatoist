@@ -4,7 +4,6 @@
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use super::list::{self, Focus};
@@ -56,7 +55,7 @@ pub fn render_projects(state: &State, frame: &mut Frame, area: Rect) {
         let mut name = match row {
             TreeRow::Space(name) => Line::styled(
                 name.clone().unwrap_or_else(|| "Personal".to_owned()),
-                Style::new().add_modifier(Modifier::BOLD),
+                theme.section_heading(),
             ),
             TreeRow::Folder { name, open, .. } => Line::from(vec![
                 Span::raw("  "),
@@ -134,7 +133,7 @@ pub fn render_labels(state: &State, frame: &mut Frame, area: Rect) {
     let cells = cells();
     let offset = list::visible_offset(focused_line, inner);
     let muted = style::muted(theme);
-    let bold = Style::new().add_modifier(Modifier::BOLD);
+    let heading = theme.section_heading();
     for (line, (line_area, row)) in inner.rows().zip(rows.iter().skip(offset)).enumerate() {
         let is_focused = line + offset == focused_line;
         let [marker, name_area] = cells.areas(line_area);
@@ -143,11 +142,11 @@ pub fn render_labels(state: &State, frame: &mut Frame, area: Rect) {
         }
         let (name, favourite, count) = match row {
             LabelsRow::Filters => {
-                text::draw(frame, Line::styled("Filters", bold), name_area);
+                text::draw(frame, Line::styled("Filters", heading), name_area);
                 continue;
             }
             LabelsRow::Labels => {
-                text::draw(frame, Line::styled("Labels", bold), name_area);
+                text::draw(frame, Line::styled("Labels", heading), name_area);
                 continue;
             }
             LabelsRow::Filter(filter) => {

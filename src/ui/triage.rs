@@ -4,7 +4,6 @@
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
@@ -37,9 +36,11 @@ pub fn render(state: &State, frame: &mut Frame, area: Rect) {
 
     let task = triage_card_task(state);
     let Some(task) = task.filter(|_| !triage.is_done()) else {
-        let bold = Style::new().add_modifier(Modifier::BOLD);
-        let done = Line::styled(format!("All {} triaged", triage.len()), bold);
-        text::draw(frame, done, card_area);
+        let end = Line::styled(
+            format!("All {} triaged", triage.len()),
+            theme.section_heading(),
+        );
+        text::draw(frame, end, card_area);
         return;
     };
     let editing = list::prompt_in_place(state, area.width);

@@ -6,7 +6,6 @@
 use jiff::civil::{Date, Weekday};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
 
@@ -196,10 +195,7 @@ impl View<'_> {
     fn title(&self, title: &str) -> [Line<'static>; 2] {
         [
             Line::default(),
-            Line::styled(
-                format!("{INDENT}{title}"),
-                Style::new().add_modifier(Modifier::BOLD),
-            ),
+            Line::styled(format!("{INDENT}{title}"), self.theme.section_heading()),
         ]
     }
 
@@ -301,11 +297,13 @@ impl View<'_> {
     fn days(&self, days: &[DayCount], width: usize) -> Vec<Line<'static>> {
         let mut lines = self.title("Last 7 days").to_vec();
         let max = days.iter().map(|day| day.completed).max().unwrap_or(0);
-        let count_width = max.to_string().len().max(2);
+        let count_width = text::width(&max.to_string()).max(2);
         // Indent, `Mon 23 Nov`, a space, the count and a space; the bar
         // keeps an indent clear on its right.
-        let used = 2 * INDENT.len() + 10 + 1 + count_width + 1;
-        let room = width.saturating_sub(used + INDENT.len()).min(MAX_BAR);
+        let used = 2 * text::width(INDENT) + 10 + 1 + count_width + 1;
+        let room = width
+            .saturating_sub(used + text::width(INDENT))
+            .min(MAX_BAR);
         for day in days {
             let bar: String =
                 std::iter::repeat_n(BAR, bar_length(day.completed, max, room)).collect();
@@ -315,7 +313,7 @@ impl View<'_> {
                 day.completed,
             ));
             let label = if day.day == self.today {
-                label.style(Style::new().add_modifier(Modifier::BOLD))
+                label.style(self.theme.today_row())
             } else {
                 label
             };
@@ -380,11 +378,12 @@ impl View<'_> {
             let name = week.monday.strftime("%b").to_string();
             // A month's name runs over the next week's cell; one that would
             // run into the next name or past the map is left out.
-            if previous != Some(month) && at >= free_from && at + name.len() <= months.len() {
+            if previous != Some(month) && at >= free_from && at + text::width(&name) <= months.len()
+            {
                 for (offset, c) in name.chars().enumerate() {
                     months[at + offset] = c;
                 }
-                free_from = at + name.len() + 1;
+                free_from = at + text::width(&name) + 1;
             }
             previous = Some(month);
         }
