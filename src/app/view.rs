@@ -194,9 +194,9 @@ pub(crate) fn cycles(parent: &[Parent]) -> Vec<Vec<usize>> {
         let mut path = Vec::new();
         let mut at = start;
         loop {
-            match seen.get(at) {
-                Some(Seen::No) => {
-                    seen[at] = Seen::OnPath;
+            match seen.get_mut(at) {
+                Some(slot) if *slot == Seen::No => {
+                    *slot = Seen::OnPath;
                     path.push(at);
                     match parent.get(at) {
                         Some(Parent::At(up)) => at = *up,
@@ -204,8 +204,12 @@ pub(crate) fn cycles(parent: &[Parent]) -> Vec<Vec<usize>> {
                     }
                 }
                 Some(Seen::OnPath) => {
-                    if let Some(from) = path.iter().position(|&p| p == at) {
-                        found.push(path[from..].to_vec());
+                    if let Some(cycle) = path
+                        .iter()
+                        .position(|&p| p == at)
+                        .and_then(|from| path.get(from..))
+                    {
+                        found.push(cycle.to_vec());
                     }
                     break;
                 }
@@ -213,7 +217,9 @@ pub(crate) fn cycles(parent: &[Parent]) -> Vec<Vec<usize>> {
             }
         }
         for at in path {
-            seen[at] = Seen::Done;
+            if let Some(slot) = seen.get_mut(at) {
+                *slot = Seen::Done;
+            }
         }
     }
     found
@@ -249,7 +255,9 @@ fn depths(parent: &[Parent]) -> Vec<usize> {
             };
         }
         for i in path.into_iter().rev() {
-            depth[i] = Some(base);
+            if let Some(slot) = depth.get_mut(i) {
+                *slot = Some(base);
+            }
             base += 1;
         }
     }
@@ -657,28 +665,27 @@ impl State {
         let tasks = &self.store.tasks;
         let in_range = |day: &Date| (first..=last).contains(day);
         let mut overdue = Vec::new();
-        let mut due_on: HashMap<Date, Vec<usize>> = HashMap::new();
-        let mut deadline_on: HashMap<Date, Vec<usize>> = HashMap::new();
+        let mut due_on: HashMap<Date, Vec<(usize, &Task)>> = HashMap::new();
+        let mut deadline_on: HashMap<Date, Vec<(usize, &Task)>> = HashMap::new();
         for (at, task) in tasks.iter().enumerate() {
             if !self.in_cross_project_list(tree, at, filter) {
                 continue;
             }
             let due = self.due_day(task);
             if first == self.today && self.due_bucket(task) == DueBucket::Overdue {
-                overdue.push(at);
+                overdue.push((at, task));
             }
             if let Some(day) = due.filter(in_range) {
-                due_on.entry(day).or_default().push(at);
+                due_on.entry(day).or_default().push((at, task));
             }
             if let Some(day) = deadline_day(task)
                 .filter(in_range)
                 .filter(|day| due != Some(*day))
             {
-                deadline_on.entry(day).or_default().push(at);
+                deadline_on.entry(day).or_default().push((at, task));
             }
         }
-        let by_due = |a: &usize, b: &usize| {
-            let (a, b) = (&tasks[*a], &tasks[*b]);
+        let by_due = |(_, a): &(usize, &Task), (_, b): &(usize, &Task)| {
             let day = |t: &Task| (self.due_day(t), t.due.as_ref().map(|d| d.date.clone()));
             day(a).cmp(&day(b)).then(a.child_order.cmp(&b.child_order))
         };
@@ -694,7 +701,7 @@ impl State {
             let mut due = due_on.remove(&day).unwrap_or_default();
             due.sort_by(by_due);
             let mut deadlines = deadline_on.remove(&day).unwrap_or_default();
-            deadlines.sort_by_key(|&at| tasks[at].child_order);
+            deadlines.sort_by_key(|(_, task)| task.child_order);
             rows.push(Row::Header(Group {
                 kind: GroupKind::Day(day),
                 count: due.len() + deadlines.len(),
@@ -703,11 +710,11 @@ impl State {
             if due.is_empty() && deadlines.is_empty() {
                 rows.push(Row::NothingDue);
             }
-            rows.extend(due.into_iter().map(|at| Row::Task {
+            rows.extend(due.into_iter().map(|(at, _)| Row::Task {
                 at: At::Store(at),
                 depth: 0,
             }));
-            rows.extend(deadlines.into_iter().map(Row::Deadline));
+            rows.extend(deadlines.into_iter().map(|(at, _)| Row::Deadline(at)));
         }
         rows
     }
@@ -775,11 +782,11 @@ impl State {
     /// The open tasks of the opened label that `filter` keeps, subtasks
     /// included unless it narrows to a due date or priority, grouped by
     /// project in the tree's order.
-    fn label_tasks(&self, tree: &Tree, filter: ListFilter) -> Vec<(&Project, Vec<usize>)> {
+    fn label_tasks(&self, tree: &Tree, filter: ListFilter) -> Vec<(&Project, Vec<(usize, &Task)>)> {
         let Some(label) = self.opened_label.as_deref() else {
             return Vec::new();
         };
-        let mut by_project: HashMap<&str, Vec<usize>> = HashMap::new();
+        let mut by_project: HashMap<&str, Vec<(usize, &Task)>> = HashMap::new();
         for (at, task) in self.store.tasks.iter().enumerate() {
             let kept = is_open(task)
                 && task.labels.iter().any(|name| name == label)
@@ -789,7 +796,10 @@ impl State {
                     _ => self.in_cross_project_list(tree, at, filter),
                 };
             if kept {
-                by_project.entry(&task.project_id).or_default().push(at);
+                by_project
+                    .entry(&task.project_id)
+                    .or_default()
+                    .push((at, task));
             }
         }
         let mut groups = Vec::new();
@@ -797,10 +807,7 @@ impl State {
             let Some(mut tasks) = by_project.remove(project.id.as_str()) else {
                 continue;
             };
-            tasks.sort_by_key(|&at| {
-                let task = &self.store.tasks[at];
-                (task.section_id.is_some(), task.child_order)
-            });
+            tasks.sort_by_key(|(_, task)| (task.section_id.is_some(), task.child_order));
             groups.push((project, tasks));
         }
         groups
@@ -823,21 +830,23 @@ impl State {
     /// A group with no tasks is left out; a folded one keeps its header.
     fn today_rows(&self, tree: &Tree, filter: ListFilter) -> Vec<Row> {
         let tasks = &self.store.tasks;
-        let mut due: Vec<usize> = (0..tasks.len())
-            .filter(|&at| {
+        let mut due: Vec<(usize, &Task)> = tasks
+            .iter()
+            .enumerate()
+            .filter(|&(at, _)| {
                 (self.narrowed_to(tree, at, ListFilter::Overdue)
                     || self.narrowed_to(tree, at, ListFilter::DueToday))
                     && self.in_cross_project_list(tree, at, filter)
             })
             .collect();
-        due.sort_by(|&a, &b| {
-            self.due_day(&tasks[a])
-                .cmp(&self.due_day(&tasks[b]))
-                .then(tasks[a].child_order.cmp(&tasks[b].child_order))
+        due.sort_by(|(_, a), (_, b)| {
+            self.due_day(a)
+                .cmp(&self.due_day(b))
+                .then(a.child_order.cmp(&b.child_order))
         });
-        let (overdue, today): (Vec<usize>, Vec<usize>) = due
+        let (overdue, today): (Vec<_>, Vec<_>) = due
             .into_iter()
-            .partition(|&at| self.due_bucket(&tasks[at]) == DueBucket::Overdue);
+            .partition(|(_, task)| self.due_bucket(task) == DueBucket::Overdue);
         let mut rows = Vec::with_capacity(overdue.len() + today.len() + 2);
         push_group(
             &mut rows,
@@ -859,9 +868,10 @@ impl State {
         let current_project_id = self.list_project().map(|p| p.id.as_str());
         let narrows = narrows(filter);
 
-        let mut top_level: Vec<usize> = (0..tasks.len())
-            .filter(|&at| {
-                let t = &tasks[at];
+        let mut top_level: Vec<(usize, &Task)> = tasks
+            .iter()
+            .enumerate()
+            .filter(|&(at, t)| {
                 if t.is_deleted || !tree.is_top_level(at) {
                     return false;
                 }
@@ -876,46 +886,35 @@ impl State {
             .collect();
 
         match self.sort {
-            Sort::Order => top_level.sort_by(|&a, &b| {
-                let (a, b) = (&tasks[a], &tasks[b]);
+            Sort::Order => top_level.sort_by(|(_, a), (_, b)| {
                 self.section_order(a)
                     .cmp(&self.section_order(b))
                     .then(a.child_order.cmp(&b.child_order))
             }),
-            Sort::Priority => top_level.sort_by_key(|&at| std::cmp::Reverse(tasks[at].priority)),
-            Sort::DueDate => top_level.sort_by(|&a, &b| {
-                let due = |at: usize| {
-                    tasks[at]
-                        .due
-                        .as_ref()
-                        .map(|d| d.date.as_str())
-                        .unwrap_or("9999")
-                };
-                due(a).cmp(due(b))
-            }),
-            Sort::Created => top_level.sort_by(|&a, &b| {
-                let added = |at: usize| tasks[at].added_at.as_deref().unwrap_or("");
-                added(b).cmp(added(a))
+            Sort::Priority => top_level.sort_by_key(|(_, task)| std::cmp::Reverse(task.priority)),
+            Sort::DueDate => top_level
+                .sort_by_key(|&(_, task)| task.due.as_ref().map_or("9999", |d| d.date.as_str())),
+            Sort::Created => top_level.sort_by_key(|&(_, task)| {
+                std::cmp::Reverse(task.added_at.as_deref().unwrap_or(""))
             }),
         }
 
         let by_section = self.sort == Sort::Order
             && (filter == ListFilter::Open || narrows)
-            && top_level.iter().any(|&at| tasks[at].section_id.is_some());
+            && top_level.iter().any(|(_, task)| task.section_id.is_some());
         let mut rows = Vec::with_capacity(tasks.len());
-        let mut index = 0;
-        while let Some(&first) = top_level.get(index) {
-            let section = &tasks[first].section_id;
-            let group: Vec<usize> = if by_section {
-                top_level[index..]
-                    .iter()
-                    .take_while(|&&at| &tasks[at].section_id == section)
-                    .copied()
-                    .collect()
+        let mut rest = top_level.as_slice();
+        while let Some(&(_, first)) = rest.first() {
+            let section = &first.section_id;
+            let len = if by_section {
+                rest.iter()
+                    .take_while(|(_, task)| &task.section_id == section)
+                    .count()
             } else {
-                top_level[index..].to_vec()
+                rest.len()
             };
-            index += group.len();
+            let (group, after) = rest.split_at_checked(len).unwrap_or((rest, &[]));
+            rest = after;
             if by_section {
                 rows.push(Row::Header(Group {
                     kind: GroupKind::Section(self.section_name(section.as_deref())),
@@ -923,12 +922,12 @@ impl State {
                     folded: false,
                 }));
             }
-            for at in group {
+            for &(at, task) in group {
                 rows.push(Row::Task {
                     at: At::Store(at),
                     depth: 0,
                 });
-                if narrows || self.collapsed.contains(&tasks[at].id) {
+                if narrows || self.collapsed.contains(&task.id) {
                     continue;
                 }
                 let mut children = Vec::new();
@@ -981,7 +980,9 @@ impl State {
     /// task, depth first, skipping those under a folded task.
     fn collect_done_children(&self, tree: &Tree, parent: usize, result: &mut Vec<usize>) {
         for &child in tree.children(parent) {
-            let task = &self.store.tasks[child];
+            let Some(task) = self.store.tasks.get(child) else {
+                continue;
+            };
             if task.is_deleted || !(task.checked || tree.completed_below(child)) {
                 continue;
             }
@@ -1015,7 +1016,9 @@ impl State {
         result: &mut Vec<usize>,
     ) {
         for &child in tree.children(parent) {
-            let task = &self.store.tasks[child];
+            let Some(task) = self.store.tasks.get(child) else {
+                continue;
+            };
             if task.is_deleted || !(include_completed || !task.checked) {
                 continue;
             }
@@ -1034,19 +1037,19 @@ impl State {
             return;
         }
         let cached_ids: HashSet<&str> = cached.iter().map(|t| t.id.as_str()).collect();
-        let mut children: HashMap<&str, Vec<usize>> = HashMap::new();
+        let mut children: HashMap<&str, Vec<(usize, &Task)>> = HashMap::new();
         let mut roots = Vec::new();
         for (index, task) in cached.iter().enumerate() {
             match task.parent_id.as_deref() {
                 Some(parent) if cached_ids.contains(parent) => {
-                    children.entry(parent).or_default().push(index);
+                    children.entry(parent).or_default().push((index, task));
                 }
-                _ => roots.push(index),
+                _ => roots.push((index, task)),
             }
         }
-        roots.sort_by_key(|&index| cached[index].child_order);
+        roots.sort_by_key(|(_, task)| task.child_order);
         for list in children.values_mut() {
-            list.sort_by_key(|&index| cached[index].child_order);
+            list.sort_by_key(|(_, task)| task.child_order);
         }
         let depth = |task: &Task| match task.parent_id.as_deref() {
             None => 0,
@@ -1058,7 +1061,7 @@ impl State {
         };
         let mut visited = HashSet::new();
         for root in roots {
-            let task = &cached[root];
+            let (_, task) = root;
             if let Some(parent) = task.parent_id.as_deref()
                 && let Some(at) = self.store.tasks.position(parent)
                 && self.store.tasks.get(at).is_some_and(|t| !t.is_deleted)
@@ -1069,15 +1072,15 @@ impl State {
                 });
             }
             let mut stack = vec![root];
-            while let Some(index) = stack.pop() {
+            while let Some((index, task)) = stack.pop() {
                 if !visited.insert(index) {
                     continue;
                 }
                 rows.push(Row::Task {
                     at: At::Completed(index),
-                    depth: depth(&cached[index]),
+                    depth: depth(task),
                 });
-                if let Some(below) = children.get(cached[index].id.as_str()) {
+                if let Some(below) = children.get(task.id.as_str()) {
                     stack.extend(below.iter().rev());
                 }
             }
@@ -1170,7 +1173,7 @@ pub enum GroupKind {
 
 /// Adds the group of the store's tasks at `tasks` under its header, leaving
 /// out a group with no tasks and the tasks of a folded one.
-fn push_group(rows: &mut Vec<Row>, kind: GroupKind, folded: bool, tasks: Vec<usize>) {
+fn push_group(rows: &mut Vec<Row>, kind: GroupKind, folded: bool, tasks: Vec<(usize, &Task)>) {
     if tasks.is_empty() {
         return;
     }
@@ -1180,7 +1183,7 @@ fn push_group(rows: &mut Vec<Row>, kind: GroupKind, folded: bool, tasks: Vec<usi
         folded,
     }));
     if !folded {
-        rows.extend(tasks.into_iter().map(|at| Row::Task {
+        rows.extend(tasks.into_iter().map(|(at, _)| Row::Task {
             at: At::Store(at),
             depth: 0,
         }));
