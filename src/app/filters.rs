@@ -39,7 +39,8 @@ pub struct FilterPart {
     pub query: String,
     /// The tasks it matched, in Todoist's order; `None` until it answers.
     pub tasks: Option<Vec<Task>>,
-    /// Todoist's message when it refused the query.
+    /// Why it lists nothing: Todoist's message when it refused the query,
+    /// or the failure's summary when its first run failed.
     pub rejected: Option<String>,
 }
 
@@ -217,6 +218,7 @@ pub(crate) fn results_loaded(
         Err(error) => {
             let rejected = rejection(&error);
             let failure = Failure::from_client(action, &error, &state.now);
+            let summary = failure.kind.summary();
             if rejected.is_some() || reran {
                 state.log_failure(failure);
             } else {
@@ -224,7 +226,10 @@ pub(crate) fn results_loaded(
             }
             match rejected {
                 Some(message) => (Vec::new(), Some(message)),
-                None => return !reran,
+                // A rerun keeps the rows it has; a first run that failed
+                // says why in place of them.
+                None if reran => return false,
+                None => (Vec::new(), Some(summary)),
             }
         }
     };

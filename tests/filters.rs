@@ -550,3 +550,45 @@ async fn marks_on_a_filter_list_survive_its_query_running_again() {
 
     assert_eq!(app.state().selection.len(), 1);
 }
+
+#[tokio::test]
+async fn a_saved_filter_whose_first_run_fails_shows_why_and_a_rerun_fills_it() {
+    let client = FakeClient::new();
+    client.fail_filter_tasks(
+        "today | overdue",
+        ClientError::Network("connection refused".to_owned()),
+    );
+    let mut app = sized(120, 36);
+    send(&mut app, [key('5')]);
+    focus_row(&mut app, "Focus");
+    let effects = send(&mut app, [press(KeyCode::Enter)]);
+
+    send(&mut app, answers(&client, &effects).await);
+
+    let list = app.state().shown_filter_list().unwrap();
+    assert!(!list.is_loading(), "the failed part counts as answered");
+    assert_eq!(
+        app.state().empty_list_sentence(),
+        "Todoist could not be reached"
+    );
+    assert!(!shows(&app, "Running the filter"));
+
+    let delta: SyncResponse = serde_json::from_value(json!({
+        "full_sync": false,
+        "sync_token": "next",
+        "items": [{ "id": "t-new", "content": "A new task", "project_id": "p-inbox" }],
+    }))
+    .unwrap();
+    let rerun = send(&mut app, [Event::Synced(Ok(Box::new(delta)))]);
+    assert_eq!(fetches(&rerun).len(), 1);
+    send(&mut app, answers(&demo::client(&now()), &rerun).await);
+
+    assert!(!listed(&app).is_empty());
+    assert!(
+        app.state()
+            .shown_filter_list()
+            .unwrap()
+            .rejected()
+            .is_none()
+    );
+}
