@@ -105,6 +105,7 @@ impl StubClient {
                 full_name: Some("Ada Lovelace".to_owned()),
                 email: Some("ada@example.com".to_owned()),
                 websocket_url: None,
+                lang: None,
             }),
         }
     }
@@ -141,7 +142,7 @@ impl TodoistClient for StubClient {
         Err(ClientError::Other("not used".to_owned()))
     }
 
-    async fn filter_tasks(&self, _: &str) -> Result<Vec<Task>, ClientError> {
+    async fn filter_tasks(&self, _: &str, _: Option<&str>) -> Result<Vec<Task>, ClientError> {
         Err(ClientError::Other("not used".to_owned()))
     }
 

@@ -16,6 +16,48 @@ pub fn width(text: &str) -> usize {
     UnicodeWidthStr::width(text)
 }
 
+/// How many terminal cells `c` takes; a control character takes none.
+pub fn char_width(c: char) -> usize {
+    c.width().unwrap_or(0)
+}
+
+/// `text` in the pieces the terminal draws as one, each measured whole by
+/// `width`: a character with the zero-width ones after it (variation
+/// selectors, combining marks), characters joined by a zero-width joiner,
+/// and a pair of regional indicators (a flag). A wrapper that breaks only
+/// between them measures a line as `width` does.
+pub fn clusters(text: &str) -> impl Iterator<Item = &str> {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        let mut chars = rest.chars();
+        let first = chars.next()?;
+        let mut end = first.len_utf8();
+        let mut joined = false;
+        let mut pairs_flag = is_regional_indicator(first);
+        for c in chars {
+            let takes = joined
+                || c == ZERO_WIDTH_JOINER
+                || c.width() == Some(0)
+                || (pairs_flag && is_regional_indicator(c));
+            if !takes {
+                break;
+            }
+            joined = c == ZERO_WIDTH_JOINER;
+            pairs_flag = false;
+            end += c.len_utf8();
+        }
+        let (cluster, after) = rest.split_at(end);
+        rest = after;
+        Some(cluster)
+    })
+}
+
+const ZERO_WIDTH_JOINER: char = '\u{200d}';
+
+fn is_regional_indicator(c: char) -> bool {
+    ('\u{1f1e6}'..='\u{1f1ff}').contains(&c)
+}
+
 /// How many terminal cells `line` takes, its spans side by side.
 pub fn line_width(line: &Line<'_>) -> usize {
     line.spans.iter().map(|span| width(&span.content)).sum()
@@ -149,6 +191,32 @@ fn take(text: &str, room: usize) -> String {
 mod tests {
     use super::*;
     use ratatui::style::Stylize;
+
+    #[test]
+    fn clusters_keep_what_draws_as_one_together_and_measure_as_the_whole() {
+        let text = "a☺\u{fe0f}e\u{301} 👨\u{200d}👩🇲🇽1\u{fe0f}\u{20e3}\nチ";
+
+        let units: Vec<&str> = clusters(text).collect();
+
+        assert_eq!(
+            units,
+            [
+                "a",
+                "☺\u{fe0f}",
+                "e\u{301}",
+                " ",
+                "👨\u{200d}👩",
+                "🇲🇽",
+                "1\u{fe0f}\u{20e3}",
+                "\n",
+                "チ"
+            ]
+        );
+        assert_eq!(
+            units.iter().map(|unit| width(unit)).sum::<usize>(),
+            width(text)
+        );
+    }
 
     #[test]
     fn a_line_is_as_wide_as_its_spans_in_cells() {

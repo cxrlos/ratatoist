@@ -19,7 +19,7 @@ use super::text_field::TextField;
 use super::{Action, Editable, Effect, Event, State};
 use super::{
     activity, analytics, deadline, filters, move_task, quick_add, reminders, reschedule, search,
-    selection, settings, task_labels, triage, undo, upcoming,
+    selection, settings, task_labels, triage, undo, upcoming, web,
 };
 use crate::config_write::ThemeNotSaved;
 use crate::keys::{self, Key, Resolution};
@@ -193,6 +193,13 @@ fn apply(state: &mut State, event: Event) -> Update {
             redraw: settings::config_edited(state, result),
             effects,
         },
+        Event::CopyFailed(failure) => {
+            web::copy_failed(state, failure);
+            Update {
+                redraw: true,
+                effects,
+            }
+        }
         Event::LiveSyncDue => {
             live::sync_due(state, &mut effects);
             Update {
@@ -500,6 +507,9 @@ impl State {
                 if shown && screen == Screen::Analytics {
                     analytics::shown(self, effects);
                 }
+                if shown && screen == Screen::Labels {
+                    filters::refresh_counts(self, effects);
+                }
                 shown
             }
             // Logged out or with a rejected token there is nothing to sync,
@@ -529,7 +539,11 @@ impl State {
             Action::ShowReleaseNotes => release::show_notes(self, effects),
             Action::Confirm => confirm::confirm(self, effects),
             Action::Decline => confirm::decline(self),
-            Action::Close => self.close(),
+            Action::Close => {
+                let closed = self.close();
+                filters::refresh_counts(self, effects);
+                closed
+            }
             Action::ScrollDown if matches!(self.top_modal(), Some(Modal::Activity(_))) => {
                 activity::scroll_down(self, effects)
             }
@@ -547,6 +561,9 @@ impl State {
             {
                 analytics::scroll(self, action)
             }
+            Action::HalfPageDown | Action::HalfPageUp if self.triage.is_some() => {
+                self.scroll_detail(action, effects)
+            }
             Action::MoveDown
             | Action::MoveUp
             | Action::MoveToTop
@@ -554,7 +571,8 @@ impl State {
             | Action::HalfPageDown
             | Action::HalfPageUp => self.move_cursor(action, effects),
             Action::LineDown | Action::LineUp => {
-                self.active_pane == Pane::Detail && self.scroll_detail(action, effects)
+                (self.active_pane == Pane::Detail || self.triage.is_some())
+                    && self.scroll_detail(action, effects)
             }
             Action::FocusLeft => self.focus_left(),
             Action::FocusRight => self.focus_right(effects),
@@ -617,6 +635,8 @@ impl State {
             Action::PreviousTask => triage::step(self, false, effects),
             Action::ShowActivity => activity::show(self, effects),
             Action::LoadOlderActivity => activity::load_older(self, effects),
+            Action::OpenInBrowser => web::open(self, effects),
+            Action::Copy(what) => web::copy(self, what, effects),
         }
     }
 
@@ -909,7 +929,10 @@ impl State {
         };
         let wraps = matches!(action, Action::MoveDown | Action::MoveUp);
         for _ in 0..len {
-            if !self.is_context_task(visible[next]) {
+            if !visible
+                .get(next)
+                .is_some_and(|task| self.is_context_task(task))
+            {
                 break;
             }
             next = if wraps {
@@ -1271,18 +1294,28 @@ impl State {
         self.send_command(command, Some(op), effects);
     }
 
+    /// How far the task detail, or triage's card while triage lasts,
+    /// scrolls before its last row shows.
     fn max_detail_scroll(&self) -> u16 {
+        if self.triage.is_some() {
+            return ui::triage_max_scroll(self, self.screen_size());
+        }
         detail::max_scroll(self, self.screen_size())
     }
 
-    /// Scrolls the task detail, never past its last row; whether it moved.
-    /// Starting from the clamped offset makes the first key up move at once
-    /// even when the content shrank since the last scroll. A move down
-    /// that ends on the last row asks for the older page of the task's
-    /// activity log.
+    /// Scrolls the task detail, or triage's card while triage lasts, never
+    /// past its last row; whether it moved. Starting from the clamped
+    /// offset makes the first key up move at once even when the content
+    /// shrank since the last scroll. A move down that ends on the last row
+    /// asks for the older page of the task's activity log.
     fn scroll_detail(&mut self, by: Action, effects: &mut Vec<Effect>) -> bool {
         let max = self.max_detail_scroll();
-        let half_page = (detail::page_height(self, self.screen_size()) / 2).max(1);
+        let page = if self.triage.is_some() {
+            ui::triage_card_rows(self, self.screen_size()).height
+        } else {
+            detail::page_height(self, self.screen_size())
+        };
+        let half_page = (page / 2).max(1);
         let current = self.detail_scroll.min(max);
         let before = self.detail_scroll;
         self.detail_scroll = match by {

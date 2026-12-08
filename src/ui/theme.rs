@@ -92,6 +92,8 @@ pub struct Theme {
     pub due: DueColors,
     /// The dot of a project, by its Todoist colour.
     pub projects: ProjectColors,
+    /// Code in a description or comment.
+    pub code: Color,
 }
 
 /// The colour of each priority, p1 the most urgent.
@@ -159,6 +161,7 @@ impl Default for Theme {
                 blue: Color::Blue,
                 purple: Color::Magenta,
             },
+            code: Color::Green,
         }
     }
 }
@@ -197,6 +200,7 @@ impl Theme {
                 blue: Color::Reset,
                 purple: Color::Reset,
             },
+            code: Color::Reset,
         }
     }
 
@@ -290,6 +294,7 @@ impl Theme {
                 blue: base0d,
                 purple: base0e,
             },
+            code: base0b,
         })
     }
 
@@ -448,6 +453,49 @@ impl Theme {
     /// A task's deadline whose day has passed.
     pub fn deadline_missed(&self) -> Style {
         Style::new().fg(self.error)
+    }
+
+    /// A Markdown heading of `level`, 1 the largest.
+    pub fn markdown_heading(&self, level: u8) -> Style {
+        let bold = Style::new().add_modifier(Modifier::BOLD);
+        match level {
+            1 => bold.fg(self.accent).add_modifier(Modifier::UNDERLINED),
+            2 => bold.fg(self.accent),
+            _ => bold,
+        }
+    }
+
+    pub fn markdown_strong(&self) -> Style {
+        Style::new().add_modifier(Modifier::BOLD)
+    }
+
+    pub fn markdown_emphasis(&self) -> Style {
+        Style::new().add_modifier(Modifier::ITALIC)
+    }
+
+    pub fn markdown_strikethrough(&self) -> Style {
+        Style::new().add_modifier(Modifier::CROSSED_OUT)
+    }
+
+    /// Inline code and code blocks.
+    pub fn markdown_code(&self) -> Style {
+        Style::new().fg(self.code)
+    }
+
+    /// A link's text.
+    pub fn markdown_link(&self) -> Style {
+        Style::new().add_modifier(Modifier::UNDERLINED)
+    }
+
+    /// A link's URL after its text, and an image's placeholder.
+    pub fn markdown_url(&self) -> Style {
+        self.muted_text()
+    }
+
+    /// What marks a block's lines: a quote's bar, a list item's marker, a
+    /// rule.
+    pub fn markdown_marker(&self) -> Style {
+        self.muted_text()
     }
 
     pub fn mode_insert(&self) -> Style {

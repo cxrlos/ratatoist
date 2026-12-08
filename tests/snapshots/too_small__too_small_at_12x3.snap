@@ -1,0 +1,7 @@
+---
+source: tests/too_small.rs
+expression: "demo_at(12, 3).backend()"
+---
+"Terminal to…"
+"40x10 neede…"
+"   q quit   "

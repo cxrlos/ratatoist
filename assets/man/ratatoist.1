@@ -1,0 +1,26 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH ratatoist 1  ratatoist 
+.SH NAME
+ratatoist \- A terminal client for Todoist
+.SH SYNOPSIS
+\fBratatoist\fR [\fB\-\-demo\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] [\fIsubcommands\fR]
+.SH DESCRIPTION
+A terminal client for Todoist
+.SH OPTIONS
+.TP
+\fB\-\-demo\fR
+Open a fictional Todoist account: no token, keyring or network
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.SH SUBCOMMANDS
+.TP
+ratatoist\-auth(1)
+Store, check or remove the Todoist API token
+.TP
+ratatoist\-completions(1)
+Print the completion script for a shell

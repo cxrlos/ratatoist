@@ -1,0 +1,28 @@
+---
+source: tests/triage.rs
+expression: fresh_screen(&mut app)
+---
+ [1] Inbox │ [2] │ [3] │ [4] │ [5] │ [6]                 polling, synced 0s ago 
+┏Triage Inbox · 2 of 8━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃Return the library books                                                      ┃
+┃                                                                              ┃
+┃State     ○ Open                                                              ┃
+┃Priority  ▮▯▯ P3                                                              ┃
+┃Due       Nov 21                                                              ┃
+┃Labels    errand                                                              ┃
+┃                                                                              ┃
+┃No description.                                                               ┃
+┃                                                                              ┃
+┃Comments (0)                                                                  ┃
+┃No comments.                                                                  ┃
+┃                                                                              ┃
+┃Activity                                                                      ┃
+┃Loading…                                                                      ┃
+┃                                                                              ┃
+┃Details                                                                       ┃
+┃                                                                              ┃
+┃▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  2 of 8 · 0 completed · 0 moved · 1 skipped              ┃
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+ Move │ C-d/C-u page │ C-e/C-y scroll │ j next     │ k previous │ Esc leave     
+ Do   │ x complete   │ p priority     │ L labels   │ m move     │ t due         
+ Edit │ e/E edit     │ c comment      │ D deadline │ u undo

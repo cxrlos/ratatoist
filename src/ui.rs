@@ -11,6 +11,7 @@ mod error;
 pub mod hints;
 pub mod icons;
 pub mod list;
+mod markdown;
 mod messages;
 pub mod palette;
 pub mod picker;
@@ -22,6 +23,7 @@ mod settings;
 pub mod style;
 pub mod text;
 pub mod theme;
+mod too_small;
 mod triage;
 mod upcoming;
 pub mod which_key;
@@ -38,11 +40,16 @@ use crate::keys::{self, Context};
 pub const MAX_NOTICE_ROWS: usize = 3;
 
 /// Draws the whole screen from `state`: the tab row, the current screen's
-/// body, the notice, the overlays over the body, then the bottom bar.
+/// body, the notice, the overlays over the body, then the bottom bar. Below
+/// [`MIN_COLUMNS`] by [`MIN_ROWS`] it draws only the too-small screen.
 pub fn draw(frame: &mut Frame, state: &State) {
     let theme = state.theme();
     let area = frame.area();
     frame.buffer_mut().set_style(area, style::base(theme));
+    if area.width < MIN_COLUMNS || area.height < MIN_ROWS {
+        too_small::render(state, frame, area);
+        return;
+    }
     let notice = notice_rows(state, area.width);
     let [tabs_area, body_area, notice_area, bar_area] = areas(area, notice.len());
 
@@ -199,6 +206,12 @@ fn render_sync_indicator(state: &State, frame: &mut Frame, area: Rect, tabs_widt
     width
 }
 
+/// The fewest columns the screen is drawn in; below it, or below
+/// [`MIN_ROWS`], the frame only says the terminal is too small.
+pub const MIN_COLUMNS: u16 = 40;
+/// The fewest rows the screen is drawn in.
+pub const MIN_ROWS: u16 = 10;
+
 /// The tab row, the body, the notice and the bottom bar, top to bottom. The
 /// notice takes `notice_rows` rows, none when it is empty.
 pub fn areas(area: Rect, notice_rows: usize) -> [Rect; 4] {
@@ -238,6 +251,18 @@ pub fn detail_rows(state: &State, viewport: Size) -> Option<Rect> {
     let area = list::panes_area(state, body_area(state, viewport));
     let (_, detail) = list::panes(state, area);
     detail.map(|(area, _)| Block::bordered().inner(area))
+}
+
+/// Where the text of triage's card goes in a `viewport`-sized terminal,
+/// inside its border and above the progress row.
+pub fn triage_card_rows(state: &State, viewport: Size) -> Rect {
+    triage::card_area(body_area(state, viewport))
+}
+
+/// How far triage's card scrolls before its last line shows in a
+/// `viewport`-sized terminal; 0 on the end card or with no triage.
+pub fn triage_max_scroll(state: &State, viewport: Size) -> u16 {
+    triage::max_scroll(state, body_area(state, viewport))
 }
 
 /// How many rows of the messages log do not fit in a `viewport`-sized

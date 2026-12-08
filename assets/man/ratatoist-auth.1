@@ -1,0 +1,23 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH ratatoist-auth 1  ratatoist 
+.SH NAME
+ratatoist\-auth \- Store, check or remove the Todoist API token
+.SH SYNOPSIS
+\fBratatoist auth\fR [\fB\-h\fR|\fB\-\-help\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+Store, check or remove the Todoist API token
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH SUBCOMMANDS
+.TP
+ratatoist\-auth\-login(1)
+Prompt for a token, check it against Todoist and store it in the OS keyring
+.TP
+ratatoist\-auth\-status(1)
+Show where the token comes from and which account it belongs to
+.TP
+ratatoist\-auth\-logout(1)
+Remove ratatoist\*(Aqs keyring entry

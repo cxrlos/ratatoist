@@ -7,6 +7,7 @@ use jiff::civil::date;
 use jiff::tz::TimeZone;
 use ratatoist::app::{App, Effect, Event, Modal, Pane, PickerKind, State, update};
 use ratatoist::keys::{Keymap, Preset};
+use ratatoist::todoist::demo;
 use ratatoist::todoist::sync::SyncResponse;
 use ratatoist::ui::list;
 use ratatui::backend::TestBackend;
@@ -609,4 +610,138 @@ fn a_run_without_spaces_wider_than_the_detail_breaks_across_rows() {
 
     assert!(text.contains(sentence));
     assert!(text.contains(url));
+}
+
+/// "Call the dentist" with `description`.
+fn described_call(description: &str) -> Box<SyncResponse> {
+    let delta = serde_json::json!({
+        "full_sync": false,
+        "sync_token": "fixture-token-2",
+        "items": [{
+            "id": "t-call",
+            "content": "Call the dentist",
+            "description": description,
+            "checked": false,
+            "child_order": 2,
+            "priority": 3,
+            "project_id": "p-inbox",
+            "due": { "date": "2026-11-22", "is_recurring": false, "string": "today" },
+            "added_at": "2026-11-19T08:30:00Z"
+        }]
+    });
+    response(&delta.to_string())
+}
+
+#[test]
+fn a_description_of_two_lines_without_a_blank_line_shows_as_two_lines() {
+    let mut app = sized(120, 36);
+    app.handle(Event::Synced(Ok(described_call(
+        "Ask about the crown.\nBring the insurance card.",
+    ))))
+    .unwrap();
+    open_call_detail(&mut app);
+
+    let rows = screen(&app);
+    let first = rows
+        .iter()
+        .position(|row| row.contains("Ask about the crown."))
+        .unwrap();
+
+    assert!(!rows[first].contains("Bring"), "{rows:#?}");
+    assert!(
+        rows[first + 1].contains("Bring the insurance card."),
+        "{rows:#?}"
+    );
+}
+
+#[test]
+fn a_wrapping_markdown_description_scrolls_to_its_last_row() {
+    let items: String = (1..=12)
+        .map(|n| {
+            format!(
+                "- **Item {n}**: bring the *signed* form and the `insurance` card, \
+                 and ask about [the bill](https://example.com/bill/{n})\n"
+            )
+        })
+        .collect();
+    let mut app = sized(80, 24);
+    app.handle(Event::Synced(Ok(described_call(&format!(
+        "## Before the visit\n{items}\n> Last line of the notes."
+    )))))
+    .unwrap();
+    open_call_detail(&mut app);
+
+    send(&mut app, (0..40).map(|_| ctrl('d')));
+    let at_end = screen(&app);
+    send(&mut app, [ctrl('e')]);
+
+    assert_eq!(screen(&app), at_end);
+    let created = at_end
+        .iter()
+        .position(|row| row.contains("Created"))
+        .unwrap_or_else(|| panic!("{at_end:#?}"));
+    assert!(
+        at_end[created + 1].contains('─') || at_end[created + 1].contains('━'),
+        "the last row sits on the bottom border: {at_end:#?}"
+    );
+    send(&mut app, (0..40).map(|_| ctrl('y')));
+    assert!(shows(&app, "Before the visit"));
+}
+
+/// The demo account at `columns` x `rows` with the detail of "Release
+/// notes for 2.4" open: its description uses every Markdown construct and
+/// a comment holds a code block and a link.
+fn release_notes_detail(columns: u16, rows: u16) -> App<TestBackend> {
+    let now = demo::NOW.to_zoned(TimeZone::UTC).unwrap();
+    let mut app = App::new(TestBackend::new(columns, rows), State::new(now.clone())).unwrap();
+    let sync = serde_json::from_value(demo::account(&now).sync).unwrap();
+    app.handle(Event::Synced(Ok(Box::new(sync)))).unwrap();
+    app.handle(Event::Resize {
+        width: columns,
+        height: rows,
+    })
+    .unwrap();
+    send(&mut app, [ctrl('k')]);
+    send(&mut app, "Release notes for 2.4".chars().map(key));
+    send(&mut app, [press(KeyCode::Enter), press(KeyCode::Enter)]);
+    assert_eq!(app.state().active_pane, Pane::Detail);
+    assert_eq!(
+        app.state().selected_task().map(|task| task.id.as_str()),
+        Some("t-notes")
+    );
+    app
+}
+
+#[test]
+fn a_markdown_detail_at_120x36() {
+    let app = release_notes_detail(120, 36);
+
+    assert!(shows(&app, "Harbor 2.4"), "{:#?}", screen(&app));
+    assert_snapshot!(app.backend());
+}
+
+#[test]
+fn a_markdown_detail_at_80x24() {
+    let app = release_notes_detail(80, 24);
+
+    assert_snapshot!(app.backend());
+}
+
+#[test]
+fn a_comment_with_a_code_block_and_a_link() {
+    let mut app = release_notes_detail(80, 24);
+
+    send(&mut app, (0..40).map(|_| ctrl('d')));
+
+    assert!(
+        shows(&app, "      return Vec::new();"),
+        "{:#?}",
+        screen(&app)
+    );
+    assert!(
+        shows(&app, "the crash report (https://example.com/harbor/crash)"),
+        "{:#?}",
+        screen(&app)
+    );
+    assert_snapshot!(app.backend());
 }

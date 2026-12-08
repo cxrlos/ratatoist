@@ -445,6 +445,29 @@ fn scrolling_the_overlay_to_its_end_loads_the_older_page_once() {
 }
 
 #[test]
+fn scrolling_the_triage_card_to_its_end_loads_the_older_page() {
+    let mut app = demo_at(80, 24);
+    let opened = send(&mut app, [key('T')]);
+    let first = answer_with(&mut app, &opened, long_page("t-chair", 40));
+    assert_eq!(app.state().active_pane, Pane::Tasks);
+
+    let effects = send(&mut app, (0..80).map(|_| ctrl('e')));
+
+    assert_eq!(queries(&effects), [older(first.object)]);
+}
+
+#[test]
+fn load_older_activity_runs_on_the_triage_card() {
+    let mut app = demo_at(80, 24);
+    let opened = send(&mut app, [key('T')]);
+    let first = answer_with(&mut app, &opened, long_page("t-chair", 40));
+
+    let effects = load_older(&mut app);
+
+    assert_eq!(queries(&effects), [older(first.object)]);
+}
+
+#[test]
 fn scrolling_the_opened_detail_to_its_end_loads_the_older_page_once() {
     let mut app = demo_at(80, 24);
     let opened = send(&mut app, [press(KeyCode::Enter)]);

@@ -1,0 +1,14 @@
+---
+source: tests/too_small.rs
+expression: "demo_at(40, 10).backend()"
+---
+" [1] │ [2] Today │ [3] │ [4] │ [5] │ [6…"
+"┌Today─────────────────────────────────┐"
+"│▲ Overdue (8)                         │"
+"│› ○ Fix the w… ▮▯▯ P3 Home            │"
+"│  ○ Ask Teo f… ▮▮▯ P2 Harbor app      │"
+"│  ○ Get three… ▮▮▮ P1 Kitchen renovat…│"
+"└──────────────────────────────────────┘"
+" Move │ j down  k up  gg top  G bottom  "
+" Do   │ Enter open  Esc close  ? keys   "
+" View │ z fold  f filter  vs sort       "

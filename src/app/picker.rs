@@ -176,10 +176,12 @@ impl Picker {
     /// Marks or unmarks the selected entry. Returns whether it did, which a
     /// single-select picker never does.
     pub fn toggle_selected(&mut self) -> bool {
-        let Some(position) = self.selected_position() else {
+        let Some(index) = self
+            .selected_position()
+            .and_then(|position| self.visible().get(position).map(|(index, _)| *index))
+        else {
             return false;
         };
-        let index = self.visible()[position].0;
         self.toggle(index)
     }
 
@@ -276,10 +278,14 @@ impl Picker {
             return false;
         };
         let visible = self.visible();
-        let last = visible.len() - 1;
-        let target = position.saturating_add_signed(step).min(last);
-        let before = visible[position].0;
-        self.selected = visible[target].0;
+        let target = position.saturating_add_signed(step);
+        let (Some(&(before, _)), Some(&(after, _))) = (
+            visible.get(position),
+            visible.get(target).or(visible.last()),
+        ) else {
+            return false;
+        };
+        self.selected = after;
         self.selected != before
     }
 

@@ -3,7 +3,9 @@ use std::borrow::Cow;
 use crossterm::event::KeyCode;
 
 use super::{Context, Key};
-use crate::app::{self, Action, Editable, ListFilter, Modal, Pane, RescheduleTo, Screen, State};
+use crate::app::{
+    self, Action, CopyWhat, Editable, ListFilter, Modal, Pane, RescheduleTo, Screen, State,
+};
 use crate::ui;
 
 /// One action as the user sees it: what it is called, where it applies,
@@ -53,7 +55,7 @@ impl ActionSpec {
     /// line.
     pub fn hint_in(&self, state: &State) -> Option<Hint> {
         if state.triage.is_some() && super::active_overlay(state).is_none() {
-            return triage_hint(self.action);
+            return triage_hint(state, self.action);
         }
         match (self.action, state.top_modal()) {
             (Action::Accept, Some(Modal::Picker(picker))) => self.hint.map(|hint| Hint {
@@ -87,13 +89,21 @@ impl ActionSpec {
 }
 
 /// Where the bottom bar shows `action` while triage takes the screen: the
-/// steps and Esc, then the edits that step on and the edits that stay on
-/// the card. Nothing else shows there.
-fn triage_hint(action: Action) -> Option<Hint> {
+/// steps and Esc, the card's scroll keys while it overflows, then the edits
+/// that step on and the edits that stay on the card. Nothing else shows
+/// there.
+fn triage_hint(state: &State, action: Action) -> Option<Hint> {
     match action {
         Action::NextTask => moves("next"),
         Action::PreviousTask => moves("previous"),
         Action::Close => moves("leave"),
+        Action::HalfPageDown | Action::HalfPageUp | Action::LineDown | Action::LineUp
+            if ui::triage_max_scroll(state, state.screen_size()) == 0 =>
+        {
+            None
+        }
+        Action::HalfPageDown | Action::HalfPageUp => moves("page"),
+        Action::LineDown | Action::LineUp => moves("scroll"),
         Action::ToggleComplete => does("complete"),
         Action::Reschedule(_) => does("due"),
         Action::MoveTask => does("move"),
@@ -208,7 +218,6 @@ const fn views(word: &'static str) -> Option<Hint> {
 
 const GLOBAL: &[Context] = &[Context::Global];
 const LIST: &[Context] = &[Context::List];
-const DETAIL: &[Context] = &[Context::Detail];
 const PANES: &[Context] = &[Context::List, Context::Detail];
 /// Moves go through every list: tasks, the detail's rows, the Projects and
 /// Filters & labels screens, and the Analytics screen's lines.
@@ -218,6 +227,16 @@ const MOVES: &[Context] = &[
     Context::Browse,
     Context::Analytics,
 ];
+/// Half-page moves go where the moves go, and scroll triage's card.
+const PAGES: &[Context] = &[
+    Context::List,
+    Context::Detail,
+    Context::Browse,
+    Context::Analytics,
+    Context::Triage,
+];
+/// The detail and triage's card scroll a row at a time.
+const SCROLLS: &[Context] = &[Context::Detail, Context::Triage];
 /// The screens whose rows open a task list.
 const OPENS: &[Context] = &[Context::Browse];
 /// The rows that fold: subtasks and group headers, and folders.
@@ -230,6 +249,14 @@ const TRIAGE: &[Context] = &[Context::Triage];
 /// triage's card.
 const EDITS: &[Context] = &[Context::List, Context::Detail, Context::Triage];
 const OVERLAY: &[Context] = &[Context::Overlay];
+/// What has a page in Todoist's web app: a task wherever one is focused,
+/// and a project on the Projects screen.
+const WEB: &[Context] = &[
+    Context::List,
+    Context::Detail,
+    Context::Triage,
+    Context::Projects,
+];
 /// Esc steps back from everything but the top level of a screen, and
 /// leaves triage.
 const CLOSES: &[Context] = &[
@@ -384,10 +411,10 @@ pub static ACTIONS: &[ActionSpec] = &[
         label: "half page",
         group: Group::Move,
         hint: moves("page"),
-        contexts: MOVES,
+        contexts: PAGES,
         overlays: &[],
         default_keys: &[&[Key::ctrl('d')]],
-        available: can_move_down,
+        available: can_scroll_card_down,
     },
     ActionSpec {
         action: Action::HalfPageUp,
@@ -396,34 +423,34 @@ pub static ACTIONS: &[ActionSpec] = &[
         label: "half page",
         group: Group::Move,
         hint: moves("page"),
-        contexts: MOVES,
+        contexts: PAGES,
         overlays: &[],
         default_keys: &[&[Key::ctrl('u')]],
-        available: can_move_up,
+        available: can_scroll_card_up,
     },
     ActionSpec {
         action: Action::LineDown,
         id: "line-down",
-        description: "Scroll the detail down one row",
+        description: "Scroll the detail or the triage card down one row",
         label: "scroll a row",
         group: Group::Move,
         hint: None,
-        contexts: DETAIL,
+        contexts: SCROLLS,
         overlays: &[],
         default_keys: &[&[Key::ctrl('e')]],
-        available: can_move_down,
+        available: can_scroll_card_down,
     },
     ActionSpec {
         action: Action::LineUp,
         id: "line-up",
-        description: "Scroll the detail up one row",
+        description: "Scroll the detail or the triage card up one row",
         label: "scroll a row",
         group: Group::Move,
         hint: None,
-        contexts: DETAIL,
+        contexts: SCROLLS,
         overlays: &[],
         default_keys: &[&[Key::ctrl('y')]],
-        available: can_move_up,
+        available: can_scroll_card_up,
     },
     ActionSpec {
         action: Action::FocusLeft,
@@ -1233,10 +1260,58 @@ pub static ACTIONS: &[ActionSpec] = &[
         label: "older activity",
         group: Group::Screen,
         hint: None,
-        contexts: &[Context::Detail, Context::Overlay],
+        contexts: &[Context::Detail, Context::Triage, Context::Overlay],
         overlays: &[OverlayKind::Activity],
         default_keys: &[],
         available: app::can_load_older_activity,
+    },
+    ActionSpec {
+        action: Action::OpenInBrowser,
+        id: "open-in-browser",
+        description: "Open the task or project in Todoist's web app",
+        label: "open in browser",
+        group: Group::Screen,
+        hint: None,
+        contexts: WEB,
+        overlays: &[],
+        default_keys: &[&[Key::char('o')]],
+        available: app::can_open_in_browser,
+    },
+    ActionSpec {
+        action: Action::Copy(CopyWhat::Url),
+        id: "copy-url",
+        description: "Copy the link to the task or project",
+        label: "copy link",
+        group: Group::Screen,
+        hint: None,
+        contexts: WEB,
+        overlays: &[],
+        default_keys: &[&[Key::char('y'), Key::char('u')]],
+        available: app::can_open_in_browser,
+    },
+    ActionSpec {
+        action: Action::Copy(CopyWhat::Content),
+        id: "copy-content",
+        description: "Copy the task's content or the project's name",
+        label: "copy text",
+        group: Group::Screen,
+        hint: None,
+        contexts: WEB,
+        overlays: &[],
+        default_keys: &[&[Key::char('y'), Key::char('t')]],
+        available: app::can_open_in_browser,
+    },
+    ActionSpec {
+        action: Action::Copy(CopyWhat::MarkdownLink),
+        id: "copy-markdown-link",
+        description: "Copy a Markdown link to the task or project",
+        label: "copy Markdown link",
+        group: Group::Screen,
+        hint: None,
+        contexts: WEB,
+        overlays: &[],
+        default_keys: &[&[Key::char('y'), Key::char('m')]],
+        available: app::can_open_in_browser,
     },
     ActionSpec {
         action: Action::SkipRelease,
@@ -1442,6 +1517,23 @@ fn can_move_up(_: &State) -> bool {
     true
 }
 
+/// Whether a scroll down can run: while triage lasts, when its card has a
+/// line below the bottom; everywhere else, always.
+fn can_scroll_card_down(state: &State) -> bool {
+    state.triage.is_none()
+        || state.detail_scroll < ui::triage_max_scroll(state, state.screen_size())
+}
+
+/// Whether a scroll up can run: while triage lasts, when its card is
+/// scrolled; everywhere else, always.
+fn can_scroll_card_up(state: &State) -> bool {
+    state.triage.is_none()
+        || state
+            .detail_scroll
+            .min(ui::triage_max_scroll(state, state.screen_size()))
+            > 0
+}
+
 /// Whether the overlay on top has somewhere further down to go: the
 /// cheatsheet a hidden row below, the palette a match below the highlight.
 fn can_scroll_down(state: &State) -> bool {
@@ -1588,24 +1680,6 @@ mod tests {
         a.overlays.iter().all(|kind| !b.overlays.contains(kind))
             && !a.overlays.is_empty()
             && !b.overlays.is_empty()
-    }
-
-    /// Keys later milestones claim stay unbound outside overlays.
-    #[test]
-    fn reserved_keys_stay_unbound() {
-        let reserved = ['o', 'y'];
-        for preset in Preset::ALL {
-            for spec in ACTIONS.iter().filter(|spec| spec.contexts != OVERLAY) {
-                for keys in preset.default_keys(spec) {
-                    let first = keys.first().and_then(|key| key.typed());
-                    assert!(
-                        first.is_none_or(|c| !reserved.contains(&c)),
-                        "{} takes a reserved key",
-                        spec.id
-                    );
-                }
-            }
-        }
     }
 
     #[test]

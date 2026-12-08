@@ -1,17 +1,17 @@
-use std::io;
+use std::io::{self, Write};
 use std::process::ExitCode;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use clap::Parser;
 use crossterm::event::EventStream;
 use ratatui::backend::CrosstermBackend;
 
 use ratatoist::app::{App, LoadError, ReleaseState, State};
-use ratatoist::cli::{Cli, Command};
+use ratatoist::cli::{Cli, Command, CompletionShell};
 use ratatoist::config::{self, Config};
 use ratatoist::release::{self, Channel, ReleaseCheck};
 use ratatoist::todoist::{FakeClient, HttpClient, TodoistClient, demo};
-use ratatoist::{auth, logging, paths, runtime, terminal};
+use ratatoist::{auth, completions, logging, paths, runtime, terminal};
 
 /// Prints a failure as its plain message on stderr and exits 1. Every
 /// terminal guard has dropped by the time `start` returns, so the message
@@ -36,8 +36,10 @@ async fn start_logging() -> Result<tracing_appender::non_blocking::WorkerGuard> 
 }
 
 async fn start(cli: Cli) -> Result<()> {
-    if let Some(Command::Auth(command)) = &cli.command {
-        return auth::run(command.clone()).await;
+    match &cli.command {
+        Some(Command::Auth(command)) => return auth::run(command.clone()).await,
+        Some(Command::Completions { shell }) => return print_completions(*shell),
+        None => {}
     }
 
     if cli.demo {
@@ -78,6 +80,15 @@ async fn start(cli: Cli) -> Result<()> {
     };
     runtime::paint_from_cache(&mut state, &files.cache);
     run_app(client, state, Some(&files), releases.as_ref()).await
+}
+
+/// Writes the completion script to stdout. A reader that closed the pipe
+/// early, as `head` does, wanted no more of it: that is not a failure.
+fn print_completions(shell: CompletionShell) -> Result<()> {
+    match io::stdout().write_all(&completions::script(shell)) {
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        written => written.context("writing the completion script"),
+    }
 }
 
 /// The release check for this run, with its cached record and install

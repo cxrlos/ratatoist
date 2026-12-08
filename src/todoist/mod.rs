@@ -49,10 +49,12 @@ pub trait TodoistClient: Clone + Send + Sync + 'static {
     fn quick_add(&self, text: &str) -> impl Future<Output = Result<Task, ClientError>> + Send;
 
     /// `GET /tasks/filter`: the tasks one filter query (no top-level comma)
-    /// matches, following cursors to the end.
+    /// matches, following cursors to the end. `lang` is the IETF tag the
+    /// query is written in, the user's Todoist language when known.
     fn filter_tasks(
         &self,
         query: &str,
+        lang: Option<&str>,
     ) -> impl Future<Output = Result<Vec<Task>, ClientError>> + Send;
 
     /// `GET /tasks/completed/stats`: karma, goals, streaks and recent

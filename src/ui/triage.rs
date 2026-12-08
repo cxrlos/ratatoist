@@ -5,7 +5,7 @@
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
+use ratatui::widgets::{Block, Paragraph};
 
 use super::list::{self, Focus};
 use super::{detail, style, text};
@@ -24,14 +24,8 @@ pub fn render(state: &State, frame: &mut Frame, area: Rect) {
     };
     let theme = state.theme();
     let block = list::pane_block(title(triage), area, Focus::Focused, theme);
-    let inner = block.inner(area);
+    let [card_area, progress_area] = parts(block.inner(area));
     frame.render_widget(block, area);
-    let [card_area, _, progress_area] = Layout::vertical([
-        Constraint::Fill(1),
-        Constraint::Length(1),
-        Constraint::Length(1),
-    ])
-    .areas(inner);
     text::draw(frame, progress(state, triage), progress_area);
 
     let task = triage_card_task(state);
@@ -46,10 +40,43 @@ pub fn render(state: &State, frame: &mut Frame, area: Rect) {
     let editing = list::prompt_in_place(state, area.width);
     let (lines, input) = detail::lines(state, task, card_area.width, editing);
     let height = usize::from(card_area.height);
-    // The prompt's line and the hint under it stay in view.
-    let scroll = input.map_or(0, |row| (row + 2).saturating_sub(height).min(row));
+    let max = lines.len().saturating_sub(height);
+    let scroll = match input {
+        // The prompt's line and the hint under it stay in view.
+        Some(row) => (row + 2).saturating_sub(height).min(row),
+        None => usize::from(state.detail_scroll).min(max),
+    };
     let shown: Vec<Line> = lines.into_iter().skip(scroll).collect();
     frame.render_widget(Paragraph::new(shown), card_area);
+}
+
+/// Where the card's text goes in the triage `body`, inside its border.
+pub fn card_area(body: Rect) -> Rect {
+    let [card_area, _] = parts(Block::bordered().inner(body));
+    card_area
+}
+
+/// How far the card scrolls before its last line reaches the bottom of
+/// the triage `body`; 0 on the end card or with no triage.
+pub fn max_scroll(state: &State, body: Rect) -> u16 {
+    let Some(task) = triage_card_task(state) else {
+        return 0;
+    };
+    let area = card_area(body);
+    let rows = detail::lines(state, task, area.width, None).0.len();
+    u16::try_from(rows.saturating_sub(usize::from(area.height))).unwrap_or(u16::MAX)
+}
+
+/// The card and the progress row of the block's `inner` area, a blank row
+/// between them.
+fn parts(inner: Rect) -> [Rect; 2] {
+    let [card_area, _, progress_area] = Layout::vertical([
+        Constraint::Fill(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+    ])
+    .areas(inner);
+    [card_area, progress_area]
 }
 
 /// `Triage Inbox · 3 of 17`, the place past the last task counting as the

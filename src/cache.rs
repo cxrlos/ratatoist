@@ -22,7 +22,7 @@ const OLD_SYNC_STATE: &str = "sync_state.json";
 
 /// Bumped whenever the shape of [`Cache`] or of the store changes, so an
 /// older file is discarded instead of half read.
-pub const SCHEMA_VERSION: u32 = 3;
+pub const SCHEMA_VERSION: u32 = 4;
 
 /// What `cache.json` holds. Never the API token.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -244,6 +244,26 @@ mod tests {
         cache().save(&dir).unwrap();
 
         assert!(Cache::load(&dir).is_some());
+    }
+
+    #[test]
+    fn the_user_s_language_is_kept_and_a_version_3_cache_without_it_is_a_miss() {
+        let dir = temp_dir("lang");
+        let mut with_lang = cache();
+        with_lang.store.user_lang = Some("es".to_owned());
+        with_lang.save(&dir).unwrap();
+        let kept = Cache::load(&dir).unwrap();
+
+        let mut json: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(Cache::path(&dir)).unwrap()).unwrap();
+        json["version"] = serde_json::json!(3);
+        json["store"].as_object_mut().unwrap().remove("user_lang");
+        std::fs::write(Cache::path(&dir), json.to_string()).unwrap();
+        let older = Cache::load(&dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(kept.store.user_lang.as_deref(), Some("es"));
+        assert!(older.is_none());
     }
 
     #[test]

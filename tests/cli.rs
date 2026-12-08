@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use clap::Parser;
 use clap::error::ErrorKind;
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
-use ratatoist::cli::{AuthCommand, Cli, Command};
+use ratatoist::cli::{AuthCommand, Cli, Command, CompletionShell};
 
 fn parse(args: &[&str]) -> Option<Command> {
     Cli::try_parse_from(args).unwrap().command
@@ -49,6 +49,66 @@ fn demo_cannot_be_combined_with_a_subcommand() {
     let error = Cli::try_parse_from(["ratatoist", "--demo", "auth", "status"]).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::ArgumentConflict, "{error}");
     assert!(Cli::try_parse_from(["ratatoist", "--demo"]).unwrap().demo);
+}
+
+#[test]
+fn completions_takes_bash_zsh_or_fish() {
+    for (name, shell) in [
+        ("bash", CompletionShell::Bash),
+        ("zsh", CompletionShell::Zsh),
+        ("fish", CompletionShell::Fish),
+    ] {
+        assert!(
+            matches!(parse(&["ratatoist", "completions", name]), Some(Command::Completions { shell: parsed }) if parsed == shell),
+            "{name}"
+        );
+    }
+    let error = Cli::try_parse_from(["ratatoist", "completions", "powershell"]).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidValue, "{error}");
+    let error = Cli::try_parse_from(["ratatoist", "--demo", "completions", "zsh"]).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::ArgumentConflict, "{error}");
+}
+
+/// The script needs no config, token, keyring or terminal: the run has an
+/// empty environment and no home folder.
+#[test]
+fn completions_prints_the_committed_script_for_each_shell() {
+    let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/completions");
+    for (shell, file) in [
+        ("bash", "ratatoist.bash"),
+        ("zsh", "_ratatoist"),
+        ("fish", "ratatoist.fish"),
+    ] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_ratatoist"))
+            .env_clear()
+            .args(["completions", shell])
+            .output()
+            .unwrap();
+
+        assert!(output.status.success(), "{shell}: {output:?}");
+        assert!(output.stderr.is_empty(), "{shell}: {output:?}");
+        assert!(
+            output.stdout == fs::read(assets.join(file)).unwrap(),
+            "{shell} differs from assets/completions/{file}"
+        );
+    }
+}
+
+/// `ratatoist completions zsh | head -1`: the reader closes the pipe before
+/// the script is written, and ratatoist exits quietly.
+#[test]
+fn completions_exits_quietly_on_a_closed_stdout() {
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_ratatoist"))
+        .args(["completions", "zsh"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let output = child.wait_with_output().unwrap();
+
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
 }
 
 #[test]

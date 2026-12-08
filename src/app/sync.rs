@@ -684,6 +684,9 @@ impl State {
             self.discard_cache(effects);
             return;
         }
+        if user.lang.is_some() {
+            self.store.user_lang = user.lang;
+        }
         self.websocket_url = user.websocket_url;
         self.open_live(effects);
         self.replay(effects);
@@ -879,8 +882,10 @@ impl State {
         if command.r#type == "project_update" {
             let name = match op {
                 Some(OptimisticOp::ProjectUpdated { before, .. }) => Some(before.name.clone()),
-                _ => command.args["id"]
-                    .as_str()
+                _ => command
+                    .args
+                    .get("id")
+                    .and_then(|id| id.as_str())
                     .and_then(|id| self.store.projects.by_id(id))
                     .map(|p| p.name.clone()),
             };

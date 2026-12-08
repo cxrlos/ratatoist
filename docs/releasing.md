@@ -13,7 +13,7 @@ Both release-plz jobs run with a GitHub App token, not `GITHUB_TOKEN`, because e
 
 Targets: `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-apple-darwin`, `aarch64-apple-darwin`. Linux and macOS only; Windows is not supported. dist builds `aarch64-apple-darwin` on `macos-15` (`[dist.github-custom-runners]`), because its default runner is retired.
 
-Each release carries one `.tar.xz` archive per target, `ratatoist-<target>.tar.xz`, holding `ratatoist-<target>/` with the `ratatoist` binary, both licenses, `README.md` and `CHANGELOG.md`. Next to each archive is its `.sha256`, plus `source.tar.gz` and its `.sha256`, `sha256.sum`, the shell installer `ratatoist-installer.sh` and the Homebrew formula `ratatoist.rb`. Release binaries are built with `[profile.dist]` in `Cargo.toml` (the release profile with thin LTO). The install channels are:
+Each release carries one `.tar.xz` archive per target, `ratatoist-<target>.tar.xz`, holding `ratatoist-<target>/` with the `ratatoist` binary, both licenses, `README.md`, `CHANGELOG.md`, and the completion scripts and man pages from `assets/` under `completions/` and `man/` (dist's `include` in `dist-workspace.toml`). dist 0.34.0's Homebrew formula installs only the binary into `bin`; everything else in the archive but the docs goes to `pkgshare` (`share/ratatoist/completions` and `share/ratatoist/man`), so Homebrew links neither into its completion or man folders. Next to each archive is its `.sha256`, plus `source.tar.gz` and its `.sha256`, `sha256.sum`, the shell installer `ratatoist-installer.sh` and the Homebrew formula `ratatoist.rb`. Release binaries are built with `[profile.dist]` in `Cargo.toml` (the release profile with thin LTO). The install channels are:
 
 ```bash
 cargo install --locked ratatoist
@@ -46,6 +46,19 @@ dist plan
 ```
 
 The actions in `release.yml` are pinned to commits, with a version comment, through `github-action-commits` in `dist-workspace.toml`; `actions/checkout` is the same commit `ci.yml` uses. Dependabot skips `release.yml` (`exclude-paths` in `.github/dependabot.yml`), and the `plan` check is required on `main`, so a hand edit cannot merge. When Dependabot bumps `actions/checkout` in the other workflows, I copy the new commit into `github-action-commits` and run `dist generate` in that PR, and I refresh `actions/upload-artifact` and `actions/download-artifact` the same way when I upgrade dist. To upgrade dist itself, I install the new version and run `dist init`, which rewrites `cargo-dist-version` and `release.yml`.
+
+## The Nix flake
+
+`flake.nix` builds ratatoist with [crane](https://crane.dev) for the four release platforms, from the default branch rather than from a release: `nix run github:cxrlos/ratatoist` runs whatever `main` holds. Its inputs are pinned: crane to a tag, nixpkgs to a `nixos-26.05` commit, and `flake.lock` holds their hashes. The `nix flake check` job in `ci.yml` builds the package on Linux with `--no-update-lock-file`, so a lock that does not match `flake.nix` fails it. I have no Nix locally, so that job is the only proof the flake and its lock work; macOS builds are not checked in CI.
+
+To bump nixpkgs, I pick a commit on `nixos-26.05` at least two weeks old and read its date:
+
+```bash
+gh api repos/NixOS/nixpkgs/commits/<sha> \
+  --jq .commit.committer.date
+```
+
+Then I put the sha in `nixpkgs.url` in `flake.nix` (and the date in the comment above it) and in both `rev` fields of the `nixpkgs` node in `flake.lock`, and set its `lastModified` to that date in Unix seconds (`date -u -d <date> +%s`). With Nix at hand, `nix flake update nixpkgs` writes the lock instead. Without it, I push the PR and the `nix flake check` job fails with the NAR hash it computed (`NAR hash mismatch ... got 'sha256-...'`), which goes into `narHash`; the next run must pass. crane is bumped the same way, from its tag.
 
 ## One-time setup (manual)
 
@@ -83,6 +96,27 @@ gh api repos/cxrlos/ratatoist/rulesets/27865560 \
 gh api repos/cxrlos/ratatoist/rulesets/27865560 \
   --jq '.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context'
 ```
+
+## Releasing 1.0.0
+
+`features_always_increment_minor` makes release-plz propose the next `0.x` minor for a milestone's `feat`, and a breaking commit on `0.x` also bumps only the minor, so no commit on `main` makes it propose `1.0.0`. I set the version on release-plz's own release PR instead, so release-plz still writes the version and the changelog:
+
+1. Merge the milestone's umbrella PR. release-plz opens its release PR proposing `0.11.0`.
+2. Before anything else lands on `main` (each push to `main` rewrites the release PR's branch), check out the release PR and set the version:
+
+   ```bash
+   gh pr list -R cxrlos/ratatoist --search 'chore: release' --state open
+   gh pr checkout <N>
+   release-plz set-version ratatoist@1.0.0
+   git diff --stat
+   cargo build --locked
+   git commit -am "chore: release v1.0.0"
+   git push
+   gh pr edit <N> --title "chore: release v1.0.0"
+   ```
+
+   `set-version` changes three files: the version in `Cargo.toml` and `Cargo.lock`, and the newest section's heading and compare link in `CHANGELOG.md`, keeping its notes. `git diff --stat` must list only those.
+3. Wait for CI on the release PR, then merge it. release-plz publishes `1.0.0`, tags `v1.0.0`, and dist releases it as usual.
 
 ## First release (0.6.0)
 
@@ -150,7 +184,7 @@ for f in *.tar.xz; do sha256sum -c "$f.sha256"; done
 tar -tJf ratatoist-x86_64-unknown-linux-gnu.tar.xz
 ```
 
-I check that the tag points to the release commit on `main`, crates.io shows `X.Y.Z`, the release has the four archives with their `.sha256`, `source.tar.gz` with its `.sha256`, `sha256.sum`, `ratatoist-installer.sh` and `ratatoist.rb`, every checksum says `OK`, and each archive holds `ratatoist-<target>/ratatoist`, both licenses, `README.md` and `CHANGELOG.md`. Then the installers:
+I check that the tag points to the release commit on `main`, crates.io shows `X.Y.Z`, the release has the four archives with their `.sha256`, `source.tar.gz` with its `.sha256`, `sha256.sum`, `ratatoist-installer.sh` and `ratatoist.rb`, every checksum says `OK`, and each archive holds `ratatoist-<target>/ratatoist`, both licenses, `README.md`, `CHANGELOG.md`, `completions/` (`ratatoist.bash`, `_ratatoist`, `ratatoist.fish`) and `man/` (`ratatoist.1` and a `ratatoist-<subcommand>.1` per subcommand). Then the installers:
 
 ```bash
 curl --proto '=https' --tlsv1.2 -LsSf \

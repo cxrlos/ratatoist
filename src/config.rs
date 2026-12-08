@@ -604,7 +604,7 @@ impl Reader<'_> {
                 read.overrides.extend(found);
             } else {
                 self.defaulted("keys");
-                for (_, warning) in &mut self.warnings[before..] {
+                for (_, warning) in self.warnings.iter_mut().skip(before) {
                     warning.push_str(&format!(
                         "; [keys.{}] uses the default keys",
                         context.name()

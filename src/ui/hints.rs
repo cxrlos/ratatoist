@@ -10,7 +10,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use super::style;
-use crate::app::{Modal, State};
+use crate::app::{Action, Modal, State};
 use crate::keys::{self, ACTIONS, Context, HintRow, KeySequence, OverlayKind};
 
 /// How many rows the bar takes, on every screen, so the layout above it
@@ -118,14 +118,7 @@ fn items(state: &State, row: HintRow) -> Vec<Item> {
             {
                 continue;
             }
-            let Some(key) = state
-                .keymap
-                .keys_for(spec.action, &contexts)
-                .into_iter()
-                .find(|keys| {
-                    !typing || keys.keys().first().is_none_or(|key| key.typed().is_none())
-                })
-            else {
+            let Some(key) = live_key(state, spec.action, &contexts, typing) else {
                 continue;
             };
             shown.push(spec.action);
@@ -155,6 +148,38 @@ fn items(state: &State, row: HintRow) -> Vec<Item> {
             }
         })
         .collect()
+}
+
+/// The first key that runs `action` in `contexts`, leaving out keys a text
+/// field takes while `typing`.
+fn live_key(
+    state: &State,
+    action: Action,
+    contexts: &[Context],
+    typing: bool,
+) -> Option<KeySequence> {
+    state
+        .keymap
+        .keys_for(action, contexts)
+        .into_iter()
+        .find(|keys| !typing || keys.keys().first().is_none_or(|key| key.typed().is_none()))
+}
+
+/// `action` alone as the bar shows an item: the first key that runs it now
+/// and its word, as `q quit`. Empty when no key runs it.
+pub fn action_line(state: &State, action: Action) -> Line<'static> {
+    let contexts = keys::active_contexts(state);
+    let (Some(spec), Some(key)) = (
+        keys::spec(action),
+        live_key(state, action, &contexts, takes_text(state)),
+    ) else {
+        return Line::default();
+    };
+    let word = spec.hint.map_or(spec.label, |hint| hint.word);
+    Line::from(vec![
+        Span::styled(key.to_string(), style::accent(state.theme())),
+        Span::raw(format!(" {word}")),
+    ])
 }
 
 /// An item being built: its word, each key with whether its action can

@@ -1,0 +1,28 @@
+---
+source: tests/detail.rs
+expression: app.backend()
+---
+" [1] │ [2] │ [3] │ [4] Projects │ [5] │ [6]              polling, synced 0s ago "
+"┌Harbor app────────────────────────────────────────────────────────────────────┐"
+"│Release notes for 2.4                                                         │"
+"│                                                                              │"
+"│State     ○ Open                                                              │"
+"│Priority  ▮▯▯ P3                                                              │"
+"│Due       Nov 25                                                              │"
+"│Labels    None                                                                │"
+"│                                                                              │"
+"│Harbor 2.4                                                                    │"
+"│                                                                              │"
+"│Ferries show live departures and delay reasons.                               │"
+"│Offline maps move to 2.5. Run harbor sync first.                              │"
+"│                                                                              │"
+"││ Ship only after QA signs off.                                               │"
+"│                                                                              │"
+"│• 出港時刻 in Japanese                                                        │" Hidden by multi-width symbols: [(4, " "), (6, " "), (8, " "), (10, " ")]
+"│• Tidal warnings                                                              │"
+"│                                                                              │"
+"│1. Draft the notes                                                            │"
+"└──────────────────────────────────────────────────────────────────────────────┘"
+" Move │ j down     │ k up   │ gg top     │ G bottom │ C-d/C-u page │ h/l pane   "
+" Do   │ Esc close  │ ? keys │ : palette  │ / search │ u undo       │ q quit     "
+" Edit │ x complete │ a add  │ p priority │ d due    │ e/E edit     │ c comment  "

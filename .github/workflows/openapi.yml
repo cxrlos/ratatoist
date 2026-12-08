@@ -1,0 +1,67 @@
+name: OpenAPI drift
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: openapi-drift
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: never
+  ISSUE_TITLE: "ci: hypothetical fixtures drifted from Todoist's OpenAPI spec"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: fixtures against the spec
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo test --locked --test openapi --no-run
+      - name: Download the spec
+        run: >-
+          curl --fail --silent --show-error --location --retry 3
+          --output "$RUNNER_TEMP/openapi.json"
+          https://developer.todoist.com/openapi.json
+      - name: Check the fixtures
+        id: check
+        run: cargo test --locked --test openapi | tee "$RUNNER_TEMP/report.txt"
+        env:
+          TODOIST_OPENAPI: ${{ runner.temp }}/openapi.json
+      - name: Open or update the drift issue
+        if: failure() && steps.check.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          body="$RUNNER_TEMP/issue.md"
+          {
+            printf 'The check of the `HYPOTHETICAL_*` fixtures against https://developer.todoist.com/openapi.json failed on %s.\n\n' "$(date -u +%Y-%m-%d)"
+            printf 'Run: %s\n\n' "$RUN_URL"
+            printf 'Fix each fixture, or record the finding in `tests/fixtures/todoist/openapi-map.json` with a reason. Reproduce with `TODOIST_OPENAPI=path/to/openapi.json cargo test --test openapi`.\n\n'
+            printf '```\n'
+            head -c 60000 "$RUNNER_TEMP/report.txt"
+            printf '\n```\n'
+          } > "$body"
+          number=$(gh issue list --state open --search "in:title \"$ISSUE_TITLE\"" \
+            --json number,title --jq '.[] | select(.title == $ENV.ISSUE_TITLE) | .number' | head -n 1)
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --body-file "$body"
+          else
+            gh issue create --title "$ISSUE_TITLE" --label needs-triage --body-file "$body"
+          fi

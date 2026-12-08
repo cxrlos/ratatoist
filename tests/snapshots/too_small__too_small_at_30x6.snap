@@ -1,0 +1,10 @@
+---
+source: tests/too_small.rs
+expression: "demo_at(30, 6).backend()"
+---
+"                              "
+"                              "
+"      Terminal too small      "
+"    40x10 needed, now 30x6    "
+"                              "
+"            q quit            "

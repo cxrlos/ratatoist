@@ -214,7 +214,10 @@ impl Keymap {
             })
         });
         matches!(binding.target, Target::Action(_))
-            && (1..keys.len()).all(|len| self.exact(contexts, &keys[..len]).is_none())
+            && (1..keys.len()).all(|len| {
+                keys.get(..len)
+                    .is_none_or(|prefix| self.exact(contexts, prefix).is_none())
+            })
             && first.is_some_and(|first| std::ptr::eq(first, binding))
     }
 

@@ -42,6 +42,9 @@ pub enum ErrorKind {
     /// Tasks or projects whose parents loop back to them: they show at top
     /// level instead.
     ParentCycle,
+    /// tmux ignores copies from applications while `set-clipboard` is not
+    /// `on`.
+    TmuxClipboard,
     Other,
 }
 
@@ -77,6 +80,7 @@ impl ErrorKind {
             Self::Validation => "validation",
             Self::Server => "server error",
             Self::ParentCycle => "parent cycle",
+            Self::TmuxClipboard => "clipboard",
             Self::Other => "error",
         }
     }
@@ -94,6 +98,7 @@ impl ErrorKind {
             Self::Validation => "Todoist refused the change".to_owned(),
             Self::Server => "Todoist failed on its side".to_owned(),
             Self::ParentCycle => "their parents loop back to each other".to_owned(),
+            Self::TmuxClipboard => "tmux drops copies from applications".to_owned(),
             Self::Other => "Something failed".to_owned(),
         }
     }
@@ -107,6 +112,7 @@ impl ErrorKind {
             Self::Validation => "The message says why; change it and try again.",
             Self::Server => "Try again in a moment.",
             Self::ParentCycle => "They show at top level; give one another parent in Todoist.",
+            Self::TmuxClipboard => "Add `set -s set-clipboard on` to tmux.conf, then copy again.",
             Self::Other => "The message says what went wrong.",
         }
     }

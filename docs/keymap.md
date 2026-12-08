@@ -69,6 +69,10 @@ While the quick-add line or a prompt is open, a character typed without Ctrl or 
 | `start-selection` | `V` | `V` | Mark the focused task and start selecting |
 | `start-triage` | `T` | `T` | Step through this list one task at a time |
 | `load-older-completed` |  |  | Load older completed tasks |
+| `open-in-browser` | `o` | `o` | Open the task or project in Todoist's web app |
+| `copy-url` | `yu` | `yu` | Copy the link to the task or project |
+| `copy-content` | `yt` | `yt` | Copy the task's content or the project's name |
+| `copy-markdown-link` | `ym` | `ym` | Copy a Markdown link to the task or project |
 
 ## Task detail (`[keys.detail]`)
 
@@ -80,8 +84,8 @@ While the quick-add line or a prompt is open, a character typed without Ctrl or 
 | `move-to-bottom` | `G` | `<End>` | Move to the bottom |
 | `half-page-down` | `<C-d>` | `<PageDown>` | Move down half a page |
 | `half-page-up` | `<C-u>` | `<PageUp>` | Move up half a page |
-| `line-down` | `<C-e>` | `<C-e>` | Scroll the detail down one row |
-| `line-up` | `<C-y>` | `<C-y>` | Scroll the detail up one row |
+| `line-down` | `<C-e>` | `<C-e>` | Scroll the detail or the triage card down one row |
+| `line-up` | `<C-y>` | `<C-y>` | Scroll the detail or the triage card up one row |
 | `focus-left` | `h` | `<S-Tab>` | Focus the pane on the left |
 | `focus-right` | `l` | `<Tab>` | Focus the pane on the right |
 | `close` | `<Esc>` | `<Esc>` | Close the top overlay or step back |
@@ -103,6 +107,10 @@ While the quick-add line or a prompt is open, a character typed without Ctrl or 
 | `postpone-overdue` | `to` | `to` | Move every overdue task to today |
 | `start-triage` | `T` | `T` | Step through this list one task at a time |
 | `load-older-activity` |  |  | Load older activity |
+| `open-in-browser` | `o` | `o` | Open the task or project in Todoist's web app |
+| `copy-url` | `yu` | `yu` | Copy the link to the task or project |
+| `copy-content` | `yt` | `yt` | Copy the task's content or the project's name |
+| `copy-markdown-link` | `ym` | `ym` | Copy a Markdown link to the task or project |
 
 ## Projects and Filters & labels (`[keys.browse]`)
 
@@ -124,6 +132,10 @@ While the quick-add line or a prompt is open, a character typed without Ctrl or 
 | --- | --- | --- | --- |
 | `toggle-favourite` | `s` | `s` | Mark or unmark the project as a favourite |
 | `show-activity` | `A` | `A` | Show the focused project's activity |
+| `open-in-browser` | `o` | `o` | Open the task or project in Todoist's web app |
+| `copy-url` | `yu` | `yu` | Copy the link to the task or project |
+| `copy-content` | `yt` | `yt` | Copy the task's content or the project's name |
+| `copy-markdown-link` | `ym` | `ym` | Copy a Markdown link to the task or project |
 
 ## Upcoming (`[keys.upcoming]`)
 
@@ -143,6 +155,10 @@ While the quick-add line or a prompt is open, a character typed without Ctrl or 
 
 | Action | Keys (vim) | Keys (standard) | Description |
 | --- | --- | --- | --- |
+| `half-page-down` | `<C-d>` | `<PageDown>` | Move down half a page |
+| `half-page-up` | `<C-u>` | `<PageUp>` | Move up half a page |
+| `line-down` | `<C-e>` | `<C-e>` | Scroll the detail or the triage card down one row |
+| `line-up` | `<C-y>` | `<C-y>` | Scroll the detail or the triage card up one row |
 | `next-task` | `j` | `<Down>` | Step to the next task |
 | `previous-task` | `k` | `<Up>` | Step back to the previous task |
 | `close` | `<Esc>` | `<Esc>` | Close the top overlay or step back |
@@ -160,6 +176,11 @@ While the quick-add line or a prompt is open, a character typed without Ctrl or 
 | `due-tomorrow` | `tm` | `tm` | Move the due date to tomorrow |
 | `due-next-week` | `tw` | `tw` | Move the due date to next Monday |
 | `due-none` | `tn` | `tn` | Remove the due date |
+| `load-older-activity` |  |  | Load older activity |
+| `open-in-browser` | `o` | `o` | Open the task or project in Todoist's web app |
+| `copy-url` | `yu` | `yu` | Copy the link to the task or project |
+| `copy-content` | `yt` | `yt` | Copy the task's content or the project's name |
+| `copy-markdown-link` | `ym` | `ym` | Copy a Markdown link to the task or project |
 
 ## Analytics (`[keys.analytics]`)
 

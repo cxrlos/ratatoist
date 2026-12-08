@@ -132,18 +132,17 @@ fn panes(state: &State, available: impl Fn(&ActionSpec) -> bool) -> Vec<Pane> {
             }
             let action = (keys, available(spec));
             let title = spec.group.title().unwrap_or(context.title());
-            let index = match panes.iter().position(|pane| pane.title == title) {
-                Some(index) => index,
-                None => {
-                    panes.push(Pane {
-                        group: spec.group,
-                        title,
-                        entries: Vec::new(),
-                    });
-                    panes.len() - 1
-                }
+            if !panes.iter().any(|pane| pane.title == title) {
+                panes.push(Pane {
+                    group: spec.group,
+                    title,
+                    entries: Vec::new(),
+                });
+            }
+            let Some(pane) = panes.iter_mut().find(|pane| pane.title == title) else {
+                continue;
             };
-            let entries = &mut panes[index].entries;
+            let entries = &mut pane.entries;
             match entries.iter_mut().find(|entry| entry.label == spec.label) {
                 Some(entry) => entry.actions.push(action),
                 None => entries.push(Entry {

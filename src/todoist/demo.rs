@@ -52,9 +52,12 @@ pub fn account(now: &Zoned) -> Account {
         .into_iter()
         .enumerate()
         .map(|(order, Item(mut item))| {
-            let id = item["id"].clone();
-            item["child_order"] = json!(order);
-            item["note_count"] = json!(notes.iter().filter(|n| n["item_id"] == id).count());
+            let id = item.field("id").clone();
+            item.set("child_order", json!(order));
+            item.set(
+                "note_count",
+                json!(notes.iter().filter(|n| n["item_id"] == id).count()),
+            );
             item
         })
         .collect::<Vec<_>>();
@@ -101,7 +104,7 @@ pub fn client(now: &Zoned) -> DemoClient {
     let account = account(now);
     let fake = FakeClient::new()
         .with_full_sync(account.sync.clone())
-        .with_user(account.sync["user"].clone());
+        .with_user(account.sync.field("user").clone());
     DemoClient {
         fake,
         store: Arc::new(Mutex::new(Store {
@@ -186,7 +189,7 @@ impl TodoistClient for DemoClient {
     }
 
     async fn comments(&self, task_id: &str) -> Result<Vec<Comment>, ClientError> {
-        let notes = self.store().account.sync["notes"].clone();
+        let notes = self.store().account.sync.field("notes").clone();
         let notes: Vec<Comment> = decode(notes)?;
         Ok(notes
             .into_iter()
@@ -221,7 +224,11 @@ impl TodoistClient for DemoClient {
         decode(item)
     }
 
-    async fn filter_tasks(&self, query: &str) -> Result<Vec<Task>, ClientError> {
+    async fn filter_tasks(
+        &self,
+        query: &str,
+        _lang: Option<&str>,
+    ) -> Result<Vec<Task>, ClientError> {
         let items = self
             .store()
             .filter(query)
@@ -281,7 +288,7 @@ impl Store {
         let sync = &self.account.sync;
         let entries = |value: &Value| value.as_array().cloned().unwrap_or_default();
         let items = entries(&sync["items"]);
-        let completed = entries(&self.account.completed["items"]);
+        let completed = entries(self.account.completed.field("items"));
         let event = |item: &Value, object_type: &str, event_type: &str, date: &Value| {
             json!({
                 "object_type": object_type,
@@ -304,16 +311,18 @@ impl Store {
             events.push(event(item, "item", "completed", &item["completed_at"]));
         }
         for note in entries(&sync["notes"]) {
-            let task = items.iter().find(|item| item["id"] == note["item_id"]);
+            let task = items
+                .iter()
+                .find(|item| item.field("id") == note.field("item_id"));
             events.push(json!({
                 "object_type": "note",
-                "object_id": note["id"],
+                "object_id": note.field("id"),
                 "event_type": "added",
-                "event_date": note["posted_at"],
+                "event_date": note.field("posted_at"),
                 "parent_project_id": task.map_or(Value::Null, |task| task["project_id"].clone()),
-                "parent_item_id": note["item_id"],
-                "initiator_id": note["posted_uid"],
-                "extra_data": { "content": note["content"] },
+                "parent_item_id": note.field("item_id"),
+                "initiator_id": note.field("posted_uid"),
+                "extra_data": { "content": note.field("content") },
             }));
         }
         let scripted = [
@@ -333,9 +342,10 @@ impl Store {
         for (id, event_type, date, extra) in scripted {
             if let Some(item) = items.iter().find(|item| item["id"] == id) {
                 let mut scripted = event(item, "item", event_type, &json!(date));
-                if let (Some(into), Some(from)) =
-                    (scripted["extra_data"].as_object_mut(), extra.as_object())
-                {
+                if let (Some(into), Some(from)) = (
+                    scripted.field_mut("extra_data").as_object_mut(),
+                    extra.as_object(),
+                ) {
                     into.extend(from.clone());
                 }
                 events.push(scripted);
@@ -442,7 +452,7 @@ impl Store {
                 });
                 for field in ["minute_offset", "due"] {
                     if !args[field].is_null() {
-                        reminder[field] = args[field].clone();
+                        reminder.set(field, args[field].clone());
                     }
                 }
                 self.list("reminders").push(reminder);
@@ -562,8 +572,8 @@ impl Store {
                 continue;
             };
             let mut item = items.remove(position);
-            item["checked"] = json!(true);
-            item["completed_at"] = json!(completed_at);
+            item.set("checked", json!(true));
+            item.set("completed_at", json!(completed_at));
             self.completed().push(item);
         }
     }
@@ -579,9 +589,9 @@ impl Store {
                 return;
             };
             let mut item = completed.remove(position);
-            item["checked"] = json!(false);
-            item["completed_at"] = Value::Null;
-            next = item["parent_id"].as_str().map(str::to_owned);
+            item.set("checked", json!(false));
+            item.set("completed_at", Value::Null);
+            next = item.field("parent_id").as_str().map(str::to_owned);
             self.list("items").push(item);
         }
     }
@@ -635,25 +645,28 @@ impl Store {
         }
         let real_id = self.new_id();
         let mut item = Item::new(&real_id, &project_id, &content).0;
-        item["section_id"] = json!(section_id);
-        item["labels"] = json!(parsed.labels);
-        item["priority"] = json!(parsed.priority.map_or(1, |p| p.api()));
-        item["description"] = json!(parsed.description.unwrap_or_default());
-        item["due"] = due_on;
+        item.set("section_id", json!(section_id));
+        item.set("labels", json!(parsed.labels));
+        item.set("priority", json!(parsed.priority.map_or(1, |p| p.api())));
+        item.set("description", json!(parsed.description.unwrap_or_default()));
+        item.set("due", due_on);
         if let Some(date) = parsed
             .deadline
             .as_deref()
             .and_then(|deadline| due(deadline, today))
             .filter(|due| !due.is_null())
         {
-            item["deadline"] = json!({ "date": date["date"], "lang": "en" });
+            item.set(
+                "deadline",
+                json!({ "date": date.field("date"), "lang": "en" }),
+            );
         }
         let last = self
             .list("items")
             .iter()
             .filter_map(|i| i["child_order"].as_i64())
             .max();
-        item["child_order"] = json!(last.map_or(0, |order| order + 1));
+        item.set("child_order", json!(last.map_or(0, |order| order + 1)));
         self.list("items").push(item.clone());
         item
     }
@@ -687,7 +700,11 @@ impl Store {
             }
         }
         let matches = |item: &Value, term: &str| {
-            let day = item["due"]["date"].as_str().and_then(|date| date.get(..10));
+            let day = item
+                .field("due")
+                .field("date")
+                .as_str()
+                .and_then(|date| date.get(..10));
             let lower = term.to_lowercase();
             match lower.as_str() {
                 "today" => day == Some(today.as_str()),
@@ -729,11 +746,11 @@ impl Store {
     }
 
     fn list(&mut self, key: &str) -> &mut Vec<Value> {
-        list(&mut self.account.sync[key])
+        list(self.account.sync.field_mut(key))
     }
 
     fn completed(&mut self) -> &mut Vec<Value> {
-        list(&mut self.account.completed["items"])
+        list(self.account.completed.field_mut("items"))
     }
 }
 
@@ -748,7 +765,10 @@ impl Store {
     /// weeks up to today, the streaks over every completion, and karma
     /// growing by five a task.
     fn stats(&self) -> Value {
-        let days: Vec<Date> = self.account.completed["items"]
+        let days: Vec<Date> = self
+            .account
+            .completed
+            .field("items")
             .as_array()
             .map(Vec::as_slice)
             .unwrap_or_default()
@@ -878,6 +898,37 @@ fn streaks(
     }
 }
 
+/// The fields of the account's JSON entities by name, as indexing reads
+/// and writes them, without its panic on a value that is not an object.
+trait Fields {
+    /// The field `key`, null when missing or when this is not an object.
+    fn field(&self, key: &str) -> &Value;
+    /// The field `key`, added as null when missing; anything but an object
+    /// becomes an empty one first.
+    fn field_mut(&mut self, key: &str) -> &mut Value;
+    fn set(&mut self, key: &str, value: Value) {
+        *self.field_mut(key) = value;
+    }
+}
+
+static NULL: Value = Value::Null;
+
+impl Fields for Value {
+    fn field(&self, key: &str) -> &Value {
+        self.get(key).unwrap_or(&NULL)
+    }
+
+    fn field_mut(&mut self, key: &str) -> &mut Value {
+        match self {
+            Value::Object(map) => map.entry(key).or_insert(Value::Null),
+            other => {
+                *other = Value::Object(serde_json::Map::new());
+                other.field_mut(key)
+            }
+        }
+    }
+}
+
 /// The array at `value`, made one if it was anything else.
 fn list(value: &mut Value) -> &mut Vec<Value> {
     match value {
@@ -940,7 +991,7 @@ fn set_due(set: &Value, id: &str, store: &mut Store) -> Value {
         .find(|item| item["id"] == id)
         .map(|item| item["due"].clone())
         .unwrap_or(Value::Null);
-    let recurring = old["is_recurring"] == true && set["string"].is_string();
+    let recurring = old.field("is_recurring") == true && set["string"].is_string();
     let string = if recurring {
         set["string"].clone()
     } else {
@@ -951,7 +1002,7 @@ fn set_due(set: &Value, id: &str, store: &mut Store) -> Value {
         "is_recurring": recurring,
         "string": string,
         "lang": set["lang"].as_str().unwrap_or("en"),
-        "timezone": old["timezone"],
+        "timezone": old.field("timezone"),
     })
 }
 
@@ -1222,8 +1273,8 @@ impl Dates {
     /// A recurring due date, next on `due`, repeating as `string` says.
     fn every(&self, due: Value, string: &str) -> Value {
         let mut due = due;
-        due["is_recurring"] = json!(true);
-        due["string"] = json!(string);
+        due.set("is_recurring", json!(true));
+        due.set("string", json!(string));
         due
     }
 
@@ -1368,29 +1419,29 @@ fn project(id: &str, name: &str, color: &str, order: i32) -> Project {
 
 impl Project {
     fn inbox(mut self) -> Self {
-        self.0["inbox_project"] = json!(true);
+        self.0.set("inbox_project", json!(true));
         self
     }
 
     fn favourite(mut self) -> Self {
-        self.0["is_favorite"] = json!(true);
+        self.0.set("is_favorite", json!(true));
         self
     }
 
     fn shared(mut self) -> Self {
-        self.0["is_shared"] = json!(true);
+        self.0.set("is_shared", json!(true));
         self
     }
 
     fn parent(mut self, id: &str) -> Self {
-        self.0["parent_id"] = json!(id);
+        self.0.set("parent_id", json!(id));
         self
     }
 
     /// In the Lantern Studio workspace's one folder.
     fn folder(mut self) -> Self {
-        self.0["workspace_id"] = json!("w-lantern");
-        self.0["folder_id"] = json!("f-clients");
+        self.0.set("workspace_id", json!("w-lantern"));
+        self.0.set("folder_id", json!("f-clients"));
         self
     }
 }
@@ -1431,47 +1482,49 @@ impl Item {
 
     /// Priority as the screen shows it: 1 is p1, the most urgent.
     fn p(mut self, screen: u8) -> Self {
-        self.0["priority"] = json!(5 - screen.clamp(1, 4));
+        self.0.set("priority", json!(5 - screen.clamp(1, 4)));
         self
     }
 
     fn due(mut self, due: Value) -> Self {
-        self.0["due"] = due;
+        self.0.set("due", due);
         self
     }
 
     fn section(mut self, id: &str) -> Self {
-        self.0["section_id"] = json!(id);
+        self.0.set("section_id", json!(id));
         self
     }
 
     fn parent(mut self, id: &str) -> Self {
-        self.0["parent_id"] = json!(id);
+        self.0.set("parent_id", json!(id));
         self
     }
 
     fn labels(mut self, labels: &[&str]) -> Self {
-        self.0["labels"] = json!(labels);
+        self.0.set("labels", json!(labels));
         self
     }
 
     fn describe(mut self, description: &str) -> Self {
-        self.0["description"] = json!(description);
+        self.0.set("description", json!(description));
         self
     }
 
     fn deadline(mut self, date: String) -> Self {
-        self.0["deadline"] = json!({ "date": date, "lang": "en" });
+        self.0
+            .set("deadline", json!({ "date": date, "lang": "en" }));
         self
     }
 
     fn minutes(mut self, amount: u32) -> Self {
-        self.0["duration"] = json!({ "amount": amount, "unit": "minute" });
+        self.0
+            .set("duration", json!({ "amount": amount, "unit": "minute" }));
         self
     }
 
     fn added(mut self, at: String) -> Self {
-        self.0["added_at"] = json!(at);
+        self.0.set("added_at", json!(at));
         self
     }
 }
@@ -1787,7 +1840,8 @@ fn items(at: &Dates) -> Vec<Item> {
         .labels(&["review"]),
         task(at, "t-notes", "p-harbor", "Release notes for 2.4")
             .p(3)
-            .due(at.on(2)),
+            .due(at.on(2))
+            .describe(RELEASE_NOTES),
         task(
             at,
             "t-certificate",
@@ -1810,6 +1864,23 @@ fn items(at: &Dates) -> Vec<Item> {
         task(at, "t-backlog", "p-harbor", "Tidy the backlog").labels(&["someday"]),
     ]
 }
+
+/// The description of "Release notes for 2.4": every Markdown construct a
+/// description can hold.
+const RELEASE_NOTES: &str = "## Harbor 2.4
+Ferries show **live departures** and *delay reasons*.
+~~Offline maps~~ move to 2.5. Run `harbor sync` first.
+> Ship only after QA signs off.
+
+- **出港時刻** in Japanese
+- Tidal warnings
+
+1. Draft the notes
+2. Send them for [review](https://example.com/harbor/2.4)
+
+```
+harbor release 2.4
+```";
 
 fn notes(at: &Dates) -> Vec<Value> {
     let note = |id: &str, task_id: &str, author: &str, posted: String, content: &str| {
@@ -1880,6 +1951,13 @@ fn notes(at: &Dates) -> Vec<Value> {
             "Thanks! Taking it first thing.",
         ),
         note(
+            "n-10",
+            "t-notes",
+            INES,
+            at.timestamp(-1, "15:20"),
+            "The empty timetable fix needs this guard:\n\n```\nif timetable.is_empty() {\n    return Vec::new();\n}\n```\n\nDetails in [the crash report](https://example.com/harbor/crash).",
+        ),
+        note(
             "n-9",
             "t-chair",
             INES,
@@ -1893,10 +1971,10 @@ fn completed(at: &Dates) -> Vec<Value> {
     let done = |id: &str, project_id: &str, section_id: Option<&str>, content: &str, ago: i64| {
         let completed_at = at.timestamp(-ago, "19:00");
         let mut item = task(at, id, project_id, content).0;
-        item["section_id"] = json!(section_id);
-        item["checked"] = json!(true);
-        item["completed_at"] = json!(completed_at);
-        item["completed_by_uid"] = json!(USER);
+        item.set("section_id", json!(section_id));
+        item.set("checked", json!(true));
+        item.set("completed_at", json!(completed_at));
+        item.set("completed_by_uid", json!(USER));
         item
     };
     vec![

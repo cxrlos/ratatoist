@@ -689,7 +689,7 @@ fn every_fixture_parses_into_the_model() {
     let mut names: Vec<String> = std::fs::read_dir(FIXTURES)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-        .filter(|name| name.ends_with(".json"))
+        .filter(|name| name.ends_with(".json") && name != "openapi-map.json")
         .collect();
     names.sort();
 
@@ -1040,6 +1040,7 @@ async fn filter_tasks_send_one_query_and_follow_the_cursor() {
         .and(query_param("query", "today | @phone & p1"))
         .and(query_param("limit", "200"))
         .and(query_param_is_missing("cursor"))
+        .and(query_param_is_missing("lang"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "results": [{ "id": "t1", "content": "first page" }],
             "next_cursor": "a+b/c=d",
@@ -1061,12 +1062,35 @@ async fn filter_tasks_send_one_query_and_follow_the_cursor() {
         .await;
 
     let tasks = client_for(&server)
-        .filter_tasks("today | @phone & p1")
+        .filter_tasks("today | @phone & p1", None)
         .await
         .unwrap();
 
     let ids: Vec<&str> = tasks.iter().map(|t| t.id.as_str()).collect();
     assert_eq!(ids, ["t1", "t2"]);
+}
+
+#[tokio::test]
+async fn filter_tasks_send_the_user_s_language_when_known() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/tasks/filter"))
+        .and(query_param("query", "hoy"))
+        .and(query_param("lang", "es"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "results": [{ "id": "t1", "content": "hoy" }],
+            "next_cursor": null,
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let tasks = client_for(&server)
+        .filter_tasks("hoy", Some("es"))
+        .await
+        .unwrap();
+
+    assert_eq!(tasks[0].id, "t1");
 }
 
 #[tokio::test]
@@ -1263,9 +1287,9 @@ async fn the_fake_client_serves_and_records_the_new_reads() {
         cursor: None,
     };
 
-    let tasks = client.filter_tasks("p1").await.unwrap();
-    let rejected = client.filter_tasks("bad").await;
-    let unknown = client.filter_tasks("today").await.unwrap();
+    let tasks = client.filter_tasks("p1", Some("es")).await.unwrap();
+    let rejected = client.filter_tasks("bad", None).await;
+    let unknown = client.filter_tasks("today", None).await.unwrap();
     let stats = client.completed_stats().await.unwrap();
     let page = client.activities(query.clone()).await.unwrap();
 
@@ -1278,6 +1302,7 @@ async fn the_fake_client_serves_and_records_the_new_reads() {
     assert_eq!(stats.karma, 10.0);
     assert_eq!(page.next_cursor.as_deref(), Some("c"));
     assert_eq!(client.filter_queries(), ["p1", "bad", "today"]);
+    assert_eq!(client.filter_langs(), [Some("es".to_owned()), None, None]);
     assert_eq!(client.completed_stats_reads(), 1);
     assert_eq!(client.activity_queries(), [query]);
 }

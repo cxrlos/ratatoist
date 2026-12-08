@@ -115,6 +115,21 @@ pub enum Action {
     ShowActivity,
     /// Load the page of activity before the oldest one loaded.
     LoadOlderActivity,
+    /// Open the focused task, or the focused project, in Todoist's web app.
+    OpenInBrowser,
+    /// Copy something about the focused task or project to the clipboard.
+    Copy(CopyWhat),
+}
+
+/// What [`Action::Copy`] copies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CopyWhat {
+    /// Its web app URL.
+    Url,
+    /// The task's content, or the project's name.
+    Content,
+    /// `[content](url)`.
+    MarkdownLink,
 }
 
 /// Where [`Action::Reschedule`] moves a due date.

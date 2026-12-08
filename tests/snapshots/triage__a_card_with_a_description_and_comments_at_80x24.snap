@@ -23,6 +23,6 @@ expression: "fresh_screen(&mut card_with_comments(80, 24))"
 ┃                                                                              ┃
 ┃▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  1 of 8 · 0 completed · 0 moved · 0 skipped              ┃
 ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
- Move │ j next     │ k previous │ Esc leave                                     
- Do   │ x complete │ p priority │ L labels   │ m move │ t due                   
- Edit │ e/E edit   │ c comment  │ D deadline │ u undo
+ Move │ C-d/C-u page │ C-e/C-y scroll │ j next     │ k previous │ Esc leave     
+ Do   │ x complete   │ p priority     │ L labels   │ m move     │ t due         
+ Edit │ e/E edit     │ c comment      │ D deadline │ u undo

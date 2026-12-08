@@ -3,8 +3,8 @@
 //! directories, and the tests read the terminal's mode and output as a shell
 //! would.
 
-// clippy's allow-unwrap-in-tests does not cover helpers outside #[test] functions.
-#![allow(clippy::unwrap_used)]
+// clippy's allow-*-in-tests settings do not cover helpers outside #[test] functions.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use std::fs;
 use std::io::{Read, Write};

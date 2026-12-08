@@ -257,7 +257,9 @@ fn inverse(r#type: &str, fields: &[String], before: &Task) -> Option<(&'static s
             // and takes the completion out of the history.
             Some(due) => {
                 let mut due = due_arg(Some(due));
-                due["is_recurring"] = json!(true);
+                if let Some(due) = due.as_object_mut() {
+                    due.insert("is_recurring".to_owned(), json!(true));
+                }
                 Some((
                     "item_update_date_complete",
                     json!({ "id": id, "due": due, "is_forward": false }),

@@ -304,6 +304,9 @@ pub struct UserInfo {
     pub email: Option<String>,
     #[serde(default)]
     pub websocket_url: Option<String>,
+    /// The IETF tag of the user's Todoist language, such as `en` or `es`.
+    #[serde(default)]
+    pub lang: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

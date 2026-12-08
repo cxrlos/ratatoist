@@ -85,6 +85,7 @@ fn the_no_color_theme_resets_every_role() {
         theme.border,
         theme.priorities.p1,
         theme.priorities.p4,
+        theme.code,
         theme.due.overdue,
         theme.due.later,
         theme.color_for("berry_red"),
@@ -103,6 +104,27 @@ fn the_main_screen_draws_no_colour_and_reverses_the_focused_row() {
     assert_colourless(buffer);
     assert!(reversed(buffer, "★ Home", 3, 12));
     assert!(!reversed(buffer, "Reading", 3, 12));
+}
+
+#[test]
+fn a_markdown_description_draws_no_colour() {
+    let mut app = no_color_demo();
+    app.handle(Event::Key(KeyEvent::new(
+        KeyCode::Char('k'),
+        KeyModifiers::CONTROL,
+    )))
+    .unwrap();
+    for c in "Release notes for 2.4".chars() {
+        press(&mut app, KeyCode::Char(c));
+    }
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Enter);
+    let buffer = app.backend().buffer();
+
+    let text: String = buffer.content().iter().map(|cell| cell.symbol()).collect();
+
+    assert!(text.contains("Harbor 2.4") && text.contains("harbor sync"));
+    assert_colourless(buffer);
 }
 
 #[test]

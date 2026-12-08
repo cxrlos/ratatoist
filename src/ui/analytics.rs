@@ -24,10 +24,6 @@ const MAX_BAR: usize = 40;
 /// The heatmap's weekday labels and its cells, two columns each.
 const DAY_LABEL_WIDTH: usize = 6;
 const DAY_WIDTH: usize = 2;
-const SPARKS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
-/// A heatmap cell's glyph by level; each has its own shape, so the map
-/// reads without colour.
-const SHADES: [char; 5] = ['·', '░', '▒', '▓', '█'];
 const BAR: char = '▮';
 
 /// Draws the Analytics screen in `area`.
@@ -345,10 +341,7 @@ impl View<'_> {
         for week in weeks {
             spans.push(match week.level {
                 0 => Span::styled("·", style::muted(self.theme)),
-                level => Span::styled(
-                    SPARKS[usize::from(level.min(analytics::SPARK_LEVELS)) - 1].to_string(),
-                    style::accent(self.theme),
-                ),
+                level => Span::styled(spark(level).to_string(), style::accent(self.theme)),
             });
         }
         let counts: Vec<String> = weeks
@@ -380,8 +373,8 @@ impl View<'_> {
             // run into the next name or past the map is left out.
             if previous != Some(month) && at >= free_from && at + text::width(&name) <= months.len()
             {
-                for (offset, c) in name.chars().enumerate() {
-                    months[at + offset] = c;
+                for (slot, c) in months.iter_mut().skip(at).zip(name.chars()) {
+                    *slot = c;
                 }
                 free_from = at + text::width(&name) + 1;
             }
@@ -407,13 +400,14 @@ impl View<'_> {
                 muted,
             )];
             for week in &map.weeks {
-                spans.push(match week.days[weekday as usize] {
+                let day = week.days.get(weekday as usize).copied().flatten();
+                spans.push(match day {
                     None => Span::raw(" ".repeat(DAY_WIDTH)),
                     Some(HeatCell { level: 0, .. }) => {
-                        Span::styled(format!("{:<DAY_WIDTH$}", SHADES[0]), muted)
+                        Span::styled(format!("{:<DAY_WIDTH$}", shade(0)), muted)
                     }
                     Some(cell) => Span::styled(
-                        format!("{:<DAY_WIDTH$}", SHADES[usize::from(cell.level.min(4))]),
+                        format!("{:<DAY_WIDTH$}", shade(cell.level)),
                         self.theme.success(),
                     ),
                 });
@@ -421,13 +415,13 @@ impl View<'_> {
             lines.push(Line::from(spans));
         }
         let mut legend = vec![Span::styled(
-            format!("{INDENT}{:DAY_LABEL_WIDTH$}{} none", "", SHADES[0]),
+            format!("{INDENT}{:DAY_LABEL_WIDTH$}{} none", "", shade(0)),
             muted,
         )];
         for level in &map.legend {
             legend.push(Span::raw("  "));
             legend.push(Span::styled(
-                SHADES[usize::from(level.level.min(4))].to_string(),
+                shade(level.level).to_string(),
                 self.theme.success(),
             ));
             let range = if level.low == level.high {
@@ -467,5 +461,31 @@ fn signed(value: i64) -> String {
         format!("+{value}")
     } else {
         value.to_string()
+    }
+}
+
+/// A week's sparkline glyph for its level, 1 to [`analytics::SPARK_LEVELS`].
+fn spark(level: u8) -> char {
+    match level {
+        0 | 1 => '▁',
+        2 => '▂',
+        3 => '▃',
+        4 => '▄',
+        5 => '▅',
+        6 => '▆',
+        7 => '▇',
+        _ => '█',
+    }
+}
+
+/// A heatmap cell's glyph by level; each has its own shape, so the map
+/// reads without colour.
+fn shade(level: u8) -> char {
+    match level {
+        0 => '·',
+        1 => '░',
+        2 => '▒',
+        3 => '▓',
+        _ => '█',
     }
 }

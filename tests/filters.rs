@@ -9,8 +9,9 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use insta::assert_snapshot;
 use jiff::Zoned;
 use jiff::tz::TimeZone;
-use ratatoist::app::{App, Effect, Event, Modal, Pane, Prompt, Screen, State, split_query};
+use ratatoist::app::{App, Effect, Event, Modal, Pane, Prompt, Screen, State, Store, split_query};
 use ratatoist::todoist::demo::{self, DemoClient, NOW};
+use ratatoist::todoist::model::UserInfo;
 use ratatoist::todoist::sync::{SyncRequest, SyncResponse};
 use ratatoist::todoist::{ClientError, FakeClient, TodoistClient};
 use ratatui::backend::TestBackend;
@@ -93,7 +94,9 @@ fn fetches(effects: &[Effect]) -> Vec<(u64, usize, String)> {
     effects
         .iter()
         .filter_map(|effect| match effect {
-            Effect::FetchFilter { seq, part, query } => Some((*seq, *part, query.clone())),
+            Effect::FetchFilter {
+                seq, part, query, ..
+            } => Some((*seq, *part, query.clone())),
             _ => None,
         })
         .collect()
@@ -103,7 +106,7 @@ fn fetches(effects: &[Effect]) -> Vec<(u64, usize, String)> {
 async fn answers(client: &impl TodoistClient, effects: &[Effect]) -> Vec<Event> {
     let mut events = Vec::new();
     for (seq, part, query) in fetches(effects) {
-        let result = client.filter_tasks(&query).await;
+        let result = client.filter_tasks(&query, None).await;
         events.push(Event::FilterResults { seq, part, result });
     }
     events
@@ -263,20 +266,29 @@ async fn the_demo_reads_the_grammar_its_filters_use() {
         tasks.into_iter().map(|task| task.id).collect::<Vec<_>>()
     };
 
-    let urgent = client.filter_tasks("p1 & !#Home").await.unwrap();
+    let urgent = client.filter_tasks("p1 & !#Home", None).await.unwrap();
     assert!(
         urgent
             .iter()
             .all(|t| t.priority == 4 && t.project_id != "p-home")
     );
     assert!(!urgent.is_empty());
-    let home = ids(client.filter_tasks("#home & (p1 | p2)").await.unwrap());
+    let home = ids(client
+        .filter_tasks("#home & (p1 | p2)", None)
+        .await
+        .unwrap());
     assert!(home.contains(&"t-electricity".to_owned()), "{home:?}");
-    let undated = client.filter_tasks("no date & @someday").await.unwrap();
+    let undated = client
+        .filter_tasks("no date & @someday", None)
+        .await
+        .unwrap();
     assert!(undated.iter().all(|t| t.due.is_none()));
     assert!(!undated.is_empty());
 
-    let refused = client.filter_tasks("today & bogus").await.unwrap_err();
+    let refused = client
+        .filter_tasks("today & bogus", None)
+        .await
+        .unwrap_err();
     assert!(
         matches!(&refused, ClientError::Http { status: 400, message } if message.contains("bogus")),
         "{refused:?}"
@@ -618,4 +630,271 @@ async fn quick_add_runs_the_filter_list_again() {
     );
 
     assert_eq!(fetches(&rerun).len(), 1, "{rerun:?}");
+}
+
+/// The language each filter request of `effects` names.
+fn langs(effects: &[Effect]) -> Vec<Option<String>> {
+    effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::FetchFilter { lang, .. } => Some(lang.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn run_query(app: &mut App<TestBackend>, query: &str) -> Vec<Effect> {
+    send(
+        app,
+        [key('F')]
+            .into_iter()
+            .chain(typed(query))
+            .chain([press(KeyCode::Enter)]),
+    )
+}
+
+#[test]
+fn filter_queries_carry_the_language_of_the_synced_user() {
+    let mut sync = demo::account(&now()).sync;
+    sync["user"]["lang"] = json!("es");
+    let mut app = App::new(TestBackend::new(120, 36), State::new(now())).unwrap();
+    app.handle(Event::Synced(Ok(Box::new(
+        serde_json::from_value(sync).unwrap(),
+    ))))
+    .unwrap();
+
+    let effects = run_query(&mut app, "hoy, vencidas");
+
+    assert_eq!(app.state().store.user_lang.as_deref(), Some("es"));
+    assert_eq!(
+        langs(&effects),
+        [Some("es".to_owned()), Some("es".to_owned())]
+    );
+}
+
+#[test]
+fn filter_queries_carry_the_language_of_the_fetched_user() {
+    let mut app = sized(120, 36);
+    app.handle(Event::UserFetched(Ok(UserInfo {
+        id: demo::account(&now()).sync["user"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned(),
+        lang: Some("pt".to_owned()),
+        ..UserInfo::default()
+    })))
+    .unwrap();
+
+    let effects = run_query(&mut app, "hoje");
+
+    assert_eq!(langs(&effects), [Some("pt".to_owned())]);
+}
+
+#[test]
+fn filter_queries_name_no_language_while_none_is_known() {
+    let mut app = sized(120, 36);
+
+    let effects = run_query(&mut app, "today");
+
+    assert_eq!(langs(&effects), [None]);
+}
+
+fn queries(effects: &[Effect]) -> Vec<String> {
+    fetches(effects).into_iter().map(|fetch| fetch.2).collect()
+}
+
+const COUNTED: [&str; 3] = ["today | overdue", "@phone", "@errand & !no date"];
+
+fn task_changed() -> Event {
+    let delta: SyncResponse = serde_json::from_value(json!({
+        "full_sync": false,
+        "sync_token": "next",
+        "items": [{ "id": "t-new", "content": "Call the plumber", "project_id": "p-inbox",
+                    "labels": ["phone"] }],
+    }))
+    .unwrap();
+    Event::Synced(Ok(Box::new(delta)))
+}
+
+fn count_of(app: &App<TestBackend>, name: &str) -> Option<usize> {
+    let rows = app.state().filter_rows();
+    rows.iter().find(|row| row.name == name).unwrap().count
+}
+
+/// Shows Filters & labels and feeds the counts it asks for the demo
+/// account's answers.
+async fn counted(columns: u16, rows: u16) -> App<TestBackend> {
+    let client = demo::client(&now());
+    let mut app = sized(columns, rows);
+    let effects = send(&mut app, [key('5')]);
+    send(&mut app, answers(&client, &effects).await);
+    app
+}
+
+#[tokio::test]
+async fn showing_filters_and_labels_counts_the_saved_filters_without_opening_them() {
+    let client = demo::client(&now());
+    let mut app = sized(120, 36);
+
+    let effects = send(&mut app, [key('5')]);
+    assert_eq!(queries(&effects), COUNTED);
+    send(&mut app, answers(&client, &effects).await);
+
+    assert!(app.state().filter_list.is_none());
+    assert_eq!(app.state().active_pane, Pane::Browse);
+    assert!(count_of(&app, "Focus").is_some_and(|n| n > 0));
+    assert!(count_of(&app, "Calls and errands").is_some_and(|n| n > 0));
+    assert_eq!(count_of(&app, "Home priorities"), None);
+}
+
+#[tokio::test]
+async fn the_saved_filters_counted_at_120x36() {
+    assert_snapshot!(counted(120, 36).await.backend());
+}
+
+#[tokio::test]
+async fn showing_filters_and_labels_again_with_nothing_changed_asks_for_nothing() {
+    let mut app = counted(120, 36).await;
+    send(&mut app, [key('1')]);
+
+    let effects = send(&mut app, [key('5')]);
+
+    assert!(fetches(&effects).is_empty());
+}
+
+#[tokio::test]
+async fn a_store_change_reruns_the_counts_when_the_screen_next_shows() {
+    let mut app = counted(120, 36).await;
+    send(&mut app, [key('1')]);
+
+    let synced = send(&mut app, [task_changed()]);
+    let effects = send(&mut app, [key('5')]);
+
+    assert!(fetches(&synced).is_empty());
+    assert_eq!(queries(&effects), COUNTED);
+    assert!(
+        count_of(&app, "Focus").is_some(),
+        "the stale count shows meanwhile"
+    );
+}
+
+#[tokio::test]
+async fn a_store_change_reruns_the_counts_while_the_screen_shows() {
+    let mut app = counted(120, 36).await;
+
+    let effects = send(&mut app, [task_changed()]);
+
+    assert_eq!(queries(&effects), COUNTED);
+}
+
+#[tokio::test]
+async fn a_changed_query_is_counted_again() {
+    let mut app = counted(120, 36).await;
+    let delta: SyncResponse = serde_json::from_value(json!({
+        "full_sync": false,
+        "sync_token": "next",
+        "filters": [{ "id": "f-focus", "name": "Focus", "query": "today", "item_order": 1,
+                      "is_favorite": true }],
+    }))
+    .unwrap();
+
+    let effects = send(&mut app, [Event::Synced(Ok(Box::new(delta)))]);
+
+    assert_eq!(queries(&effects), ["today"]);
+}
+
+#[tokio::test]
+async fn a_refused_filter_keeps_a_blank_count_and_logs_one_failure() {
+    let client = FakeClient::new();
+    client.fail_filter_tasks("@errand & !no date", rejected("Filter is not valid"));
+    let mut app = sized(120, 36);
+    let logged = app.state().failures.len();
+
+    let effects = send(&mut app, [key('5')]);
+    send(&mut app, answers(&client, &effects).await);
+
+    assert_eq!(count_of(&app, "Calls and errands"), None);
+    assert_eq!(count_of(&app, "Focus"), Some(0));
+    assert_eq!(app.state().failures.len(), logged + 1);
+    let failure = app.state().failures.newest().unwrap();
+    assert_eq!(failure.action, "count filter \"Calls and errands\"");
+    assert!(!app.state().show_failure);
+    assert!(app.state().notice.is_none());
+}
+
+#[tokio::test]
+async fn a_network_failure_leaves_the_count_blank_and_logs_it() {
+    let client = FakeClient::new();
+    client.fail_filter_tasks(
+        "today | overdue",
+        ClientError::Network("connection refused".to_owned()),
+    );
+    let mut app = sized(120, 36);
+    let logged = app.state().failures.len();
+
+    let effects = send(&mut app, [key('5')]);
+    send(&mut app, answers(&client, &effects).await);
+
+    assert_eq!(count_of(&app, "Focus"), None);
+    assert_eq!(app.state().failures.len(), logged + 1);
+    assert!(!app.state().show_failure);
+}
+
+#[test]
+fn nothing_is_counted_before_the_first_sync() {
+    let mut store = Store::default();
+    store.merge(*demo_sync(), |_| false);
+    let mut state = State::new(now());
+    state.paint_from_cache(store, "cached".to_owned(), "u".to_owned());
+    let mut app = App::new(TestBackend::new(120, 36), state).unwrap();
+
+    let effects = send(&mut app, [key('5')]);
+
+    assert!(fetches(&effects).is_empty());
+}
+
+#[test]
+fn nothing_is_counted_while_offline() {
+    let mut app = sized(120, 36);
+    send(
+        &mut app,
+        [Event::Synced(Err(ClientError::Network(
+            "connection refused".to_owned(),
+        )))],
+    );
+
+    let effects = send(&mut app, [key('5')]);
+
+    assert!(fetches(&effects).is_empty());
+}
+
+#[tokio::test]
+async fn a_count_answer_leaves_an_open_filter_list_alone() {
+    let client = demo::client(&now());
+    let mut app = sized(120, 36);
+    let counts = send(&mut app, [key('5')]);
+    focus_row(&mut app, "Calls and errands");
+    let opened = send(&mut app, [press(KeyCode::Enter)]);
+    send(&mut app, answers(&client, &opened).await);
+    let listed_before = listed(&app);
+
+    send(&mut app, answers(&client, &counts).await);
+
+    assert_eq!(listed(&app), listed_before);
+    assert_eq!(app.state().list_title(), "Calls and errands");
+    assert!(count_of(&app, "Focus").is_some());
+}
+
+#[tokio::test]
+async fn counts_wait_while_a_filter_list_shows_and_run_on_esc_back_to_the_rows() {
+    let client = demo::client(&now());
+    let mut app = counted(120, 36).await;
+    open_filter(&mut app, &client, "Focus").await;
+
+    let synced = send(&mut app, [task_changed()]);
+    assert_eq!(queries(&synced), ["today | overdue"]);
+    send(&mut app, answers(&client, &synced).await);
+    let effects = send(&mut app, [press(KeyCode::Esc)]);
+
+    assert_eq!(queries(&effects), COUNTED);
 }

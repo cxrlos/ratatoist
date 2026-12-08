@@ -249,6 +249,10 @@ pub struct Store {
     /// The user and the collaborators, by id.
     pub user_names: HashMap<String, UserRecord>,
     pub current_user_id: Option<String>,
+    /// The IETF tag of the user's Todoist language, once a sync or `/user`
+    /// has said; filter queries are sent in it.
+    #[serde(default)]
+    pub user_lang: Option<String>,
     /// What the user's plan allows, once a full sync has said.
     pub plan_limits: Option<PlanLimits>,
 }
@@ -439,6 +443,9 @@ impl Store {
         }
         if let Some(user) = user {
             self.current_user_id = Some(user.id.clone());
+            if user.lang.is_some() {
+                self.user_lang = user.lang;
+            }
             self.user_names
                 .entry(user.id.clone())
                 .or_insert_with(|| UserRecord::new(user.id, user.full_name, user.email));

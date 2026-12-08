@@ -1,4 +1,4 @@
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -20,6 +20,11 @@ pub enum Command {
     /// Store, check or remove the Todoist API token.
     #[command(subcommand)]
     Auth(AuthCommand),
+    /// Print the completion script for a shell.
+    Completions {
+        /// The shell to complete in.
+        shell: CompletionShell,
+    },
 }
 
 #[derive(Debug, Clone, Subcommand)]
@@ -34,4 +39,12 @@ pub enum AuthCommand {
     Status,
     /// Remove ratatoist's keyring entry.
     Logout,
+}
+
+/// A shell `ratatoist completions` writes a script for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum CompletionShell {
+    Bash,
+    Zsh,
+    Fish,
 }
