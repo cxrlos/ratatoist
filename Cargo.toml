@@ -73,3 +73,4 @@ lto = "thin"
 [lints.clippy]
 expect_used = "deny"
 unwrap_used = "deny"
+indexing_slicing = "deny"

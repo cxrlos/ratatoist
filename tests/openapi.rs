@@ -8,7 +8,7 @@
 //! `required` is not checked, as the fixtures carry only what ratatoist reads.
 //! Without the variable that check is skipped, so `cargo test` stays offline.
 
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
