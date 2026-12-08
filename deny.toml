@@ -11,13 +11,7 @@ all-features = true
 yanked = "deny"
 unmaintained = "all"
 unsound = "all"
-ignore = [
-    # Url::origin() recurses on nested blob: URLs. `cargo tree -i url` shows
-    # reqwest as url's only dependent, and neither reqwest 0.12's src/ nor
-    # ratatoist's calls origin(). Recheck both if the tree changes. Drop on or
-    # after 2026-12-04, once the fixed 2.5.9 (2026-11-20) has been out two weeks.
-    { id = "RUSTSEC-2026-0592", reason = "no dependency calls Url::origin()" },
-]
+ignore = []
 
 [licenses]
 # One license per line, sorted, so parallel additions merge cleanly.

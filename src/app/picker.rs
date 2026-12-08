@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use super::modal::Modal;
 use super::move_task::{self, Destination};
 use super::state::{ListFilter, Sort, State};
-use super::{Effect, task_labels};
+use super::{Effect, selection, task_labels};
 use crate::todoist::model::Priority;
 
 /// What a picker chooses.
@@ -77,6 +77,12 @@ pub struct Picker {
     /// The indices of the marked entries in multi-select mode, `None` in
     /// single-select mode.
     marked: Option<BTreeSet<usize>>,
+    /// The indices of the partly marked entries in multi-select mode: a
+    /// label on some of the marked tasks.
+    partial: BTreeSet<usize>,
+    /// The entries that started partly marked, which toggling cycles back
+    /// to partly marked.
+    mixed: BTreeSet<usize>,
 }
 
 impl Picker {
@@ -96,6 +102,8 @@ impl Picker {
             selected: current.unwrap_or(0),
             current,
             marked: None,
+            partial: BTreeSet::new(),
+            mixed: BTreeSet::new(),
         }
     }
 
@@ -112,6 +120,36 @@ impl Picker {
             marked: Some(marked.into_iter().filter(|&index| index < count).collect()),
             ..Self::new(kind, title, entries, None)
         }
+    }
+
+    /// This multi-select picker with the entries at `partial` partly
+    /// marked instead: a tri-state picker, whose toggle cycles a partly
+    /// marked entry to marked, to unmarked and back.
+    pub fn with_partial(mut self, partial: impl IntoIterator<Item = usize>) -> Self {
+        let count = self.entries.len();
+        if let Some(marked) = &mut self.marked {
+            self.partial = partial.into_iter().filter(|&index| index < count).collect();
+            for index in &self.partial {
+                marked.remove(index);
+            }
+            self.mixed.clone_from(&self.partial);
+        }
+        self
+    }
+
+    /// Whether `index` among all entries is partly marked.
+    pub fn is_partial(&self, index: usize) -> bool {
+        self.partial.contains(&index)
+    }
+
+    /// The values of the partly marked entries, in entry order.
+    pub fn partial(&self) -> Vec<&Choice> {
+        self.entries
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| self.is_partial(*index))
+            .map(|(_, entry)| &entry.value)
+            .collect()
     }
 
     /// Whether entries are marked and confirmed together rather than chosen
@@ -165,8 +203,14 @@ impl Picker {
         let Some(set) = &mut self.marked else {
             return false;
         };
-        if !set.remove(&index) {
+        if self.partial.remove(&index) {
             set.insert(index);
+        } else if !set.remove(&index) {
+            if self.mixed.contains(&index) {
+                self.partial.insert(index);
+            } else {
+                set.insert(index);
+            }
         }
         true
     }
@@ -301,10 +345,9 @@ pub fn open_picker(state: &mut State, kind: PickerKind) {
             ("Theme".to_owned(), entries, current)
         }
         PickerKind::Labels => {
-            let (title, entries, marked) = task_labels::entries(state);
-            state
-                .modals
-                .push(Modal::Picker(Picker::multi(kind, title, entries, marked)));
+            let (title, entries, marked, partial) = task_labels::entries(state);
+            let picker = Picker::multi(kind, title, entries, marked).with_partial(partial);
+            state.modals.push(Modal::Picker(picker));
             return;
         }
         PickerKind::Move => move_task::entries(state),
@@ -341,15 +384,21 @@ pub(crate) fn accept_marked(state: &mut State, effects: &mut Vec<Effect>) -> boo
         return false;
     };
     if picker.kind == PickerKind::Labels {
-        let names = picker
-            .marked()
-            .into_iter()
-            .filter_map(|choice| match choice {
-                Choice::Label(name) => Some(name.clone()),
-                _ => None,
-            })
-            .collect();
-        task_labels::apply(state, names, effects);
+        let names = |choices: Vec<&Choice>| -> Vec<String> {
+            choices
+                .into_iter()
+                .filter_map(|choice| match choice {
+                    Choice::Label(name) => Some(name.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        if selection::edits_marked(state) {
+            let (marked, partial) = (names(picker.marked()), names(picker.partial()));
+            task_labels::apply_to_marked(state, &marked, &partial, effects);
+        } else {
+            task_labels::apply(state, names(picker.marked()), effects);
+        }
     }
     true
 }
@@ -362,12 +411,19 @@ pub(crate) fn entry(label: &str, value: Choice) -> Entry {
 }
 
 /// The priority picker's title, entries and current entry, of the task
-/// being edited.
+/// being edited, or of the marked tasks, with the priority they all share
+/// current.
 fn priority_entries(state: &State) -> (String, Vec<Entry>, Option<usize>) {
     let entries: Vec<Entry> = Priority::ALL
         .into_iter()
         .map(|priority| entry(priority.label(), Choice::Priority(priority)))
         .collect();
+    if selection::edits_marked(state) {
+        let current = selection::common(state, |task| Priority::from_api(task.priority))
+            .and_then(|shared| Priority::ALL.iter().position(|p| *p == shared));
+        let title = format!("Priority of {}", selection::subject(state));
+        return (title, entries, current);
+    }
     let task = state
         .edit_task
         .as_deref()
@@ -495,5 +551,26 @@ mod tests {
         assert_eq!(list.selected(), Some(&Choice::Theme(1)));
         assert!(!list.toggle_nth(4));
         assert!(!list.toggle_nth(0));
+    }
+
+    #[test]
+    fn a_partly_marked_entry_cycles_to_marked_unmarked_and_back_and_others_only_toggle() {
+        let mut list = multi(&["errand", "phone"], &[]).with_partial([0]);
+        let state = |list: &Picker, index| (list.is_marked(index), list.is_partial(index));
+
+        let mut seen = vec![state(&list, 0)];
+        for _ in 0..3 {
+            list.toggle_nth(1);
+            seen.push(state(&list, 0));
+        }
+        list.toggle_nth(2);
+        list.toggle_nth(2);
+
+        assert_eq!(
+            seen,
+            [(false, true), (true, false), (false, false), (false, true)]
+        );
+        assert_eq!(state(&list, 1), (false, false));
+        assert_eq!(list.partial(), [&Choice::Theme(0)]);
     }
 }

@@ -92,13 +92,20 @@ fn initial_state_read(config: &Config, config_dir: Option<&Path>, no_color: bool
 }
 
 /// Paints `state` from the cache in `cache_dir`, so the first sync asks only
-/// for what changed. A cache that is missing, unreadable or from another
-/// schema version leaves `state` as it was, to start with a full sync.
+/// for what changed, with the writes Todoist had not answered queued, sent
+/// again once that sync succeeds. A cache that is missing, unreadable or
+/// from another schema version leaves `state` as it was, to start with a
+/// full sync.
 pub fn paint_from_cache(state: &mut State, cache_dir: &Path) {
     match Cache::load(cache_dir) {
         Some(cache) => {
-            info!(tasks = cache.store.tasks.len(), "painting from the cache");
+            info!(
+                tasks = cache.store.tasks.len(),
+                queued = cache.queue.len(),
+                "painting from the cache"
+            );
             state.paint_from_cache(cache.store, cache.sync_token, cache.user_id);
+            state.restore_queue(cache.queue, cache.parked);
         }
         None => info!("no usable cache"),
     }
@@ -630,6 +637,23 @@ impl<C: TodoistClient> Outside<'_, C> {
                     Event::CompletedTasks { query, result }
                 });
             }
+            Effect::FetchFilter { seq, part, query } => {
+                self.spawn(|client| async move {
+                    let result = client.filter_tasks(&query).await;
+                    Event::FilterResults { seq, part, result }
+                });
+            }
+            Effect::FetchStats => {
+                self.spawn(|client| async move {
+                    Event::Stats(client.completed_stats().await.map(Box::new))
+                });
+            }
+            Effect::FetchActivity(query) => {
+                self.spawn(|client| async move {
+                    let result = client.activities(query.clone()).await;
+                    Event::Activity { query, result }
+                });
+            }
             Effect::FetchUser => {
                 self.spawn(|client| async move { Event::UserFetched(client.user().await) });
             }
@@ -1010,6 +1034,8 @@ mod tests {
             user_id: user_id.to_owned(),
             sync_token: "cached-token".to_owned(),
             store,
+            queue: Vec::new(),
+            parked: Vec::new(),
         }
         .save(&files.cache)
         .unwrap();

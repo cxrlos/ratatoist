@@ -1,8 +1,9 @@
 #![cfg(test)]
 
-//! `R` and `q` ask first while commands are not sent yet, and run at once
-//! when nothing is pending. Commands stay unanswered because the tests
-//! never deliver `Event::CommandsSent`, as a client holding them would.
+//! `R` asks first while commands are not sent yet, and runs at once when
+//! nothing is pending; `q` always quits at once, the cache keeping what is
+//! not sent. Commands stay unanswered because the tests never deliver
+//! `Event::CommandsSent`, as a client holding them would.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use insta::assert_snapshot;
@@ -153,76 +154,13 @@ fn n_and_esc_cancel_the_resync_and_keep_the_pending_commands() {
 }
 
 #[test]
-fn q_with_pending_commands_asks_first() {
+fn q_with_pending_commands_quits_at_once() {
     let mut app = pending(80, 24, 1);
 
     let effects = send(&mut app, [key('q')]);
 
-    assert!(!quits(&effects));
-    let Some(Modal::Confirm(confirm)) = app.state().top_modal() else {
-        panic!("a confirmation is on top");
-    };
-    assert_eq!(confirm.title, "Quit with unsent changes?");
-    assert_eq!(confirm.consequences, ["1 change is not sent yet."]);
-    assert_eq!(confirm.confirmed, Confirmed::Quit);
-}
-
-#[test]
-fn y_and_enter_quit() {
-    for yes in [key('y'), enter()] {
-        let mut app = pending(80, 24, 1);
-        send(&mut app, [key('q')]);
-
-        let effects = send(&mut app, [yes]);
-
-        assert!(quits(&effects));
-    }
-}
-
-#[test]
-fn n_and_esc_stay() {
-    for no in [key('n'), esc()] {
-        let mut app = pending(80, 24, 1);
-        send(&mut app, [key('q')]);
-
-        let effects = send(&mut app, [no]);
-
-        assert!(!quits(&effects));
-        assert!(app.state().modals.is_empty());
-    }
-}
-
-#[test]
-fn an_answered_command_no_longer_counts_as_pending() {
-    let mut app = demo();
-    let effects = send(&mut app, [key('x')]);
-    let uuids: Vec<String> = effects
-        .iter()
-        .filter_map(|effect| match effect {
-            Effect::SendCommands(commands) => Some(commands.iter().map(|c| c.uuid.clone())),
-            _ => None,
-        })
-        .flatten()
-        .collect();
-    let status: serde_json::Map<String, serde_json::Value> = uuids
-        .iter()
-        .map(|uuid| (uuid.clone(), serde_json::json!("ok")))
-        .collect();
-    let answer: SyncResponse = serde_json::from_value(serde_json::json!({
-        "full_sync": false,
-        "sync_token": "answered",
-        "sync_status": status,
-    }))
-    .unwrap();
-    app.handle(Event::CommandsSent {
-        uuids,
-        result: Ok(Box::new(answer)),
-    })
-    .unwrap();
-
-    let effects = send(&mut app, [key('q')]);
-
     assert!(quits(&effects));
+    assert!(app.state().modals.is_empty());
 }
 
 #[test]
@@ -236,19 +174,5 @@ fn the_resync_confirm_at_80x24() {
 fn the_resync_confirm_at_120x36() {
     let mut app = pending(120, 36, 2);
     send(&mut app, [key('R')]);
-    assert_snapshot!(app.backend());
-}
-
-#[test]
-fn the_quit_confirm_at_80x24() {
-    let mut app = pending(80, 24, 1);
-    send(&mut app, [key('q')]);
-    assert_snapshot!(app.backend());
-}
-
-#[test]
-fn the_quit_confirm_at_120x36() {
-    let mut app = pending(120, 36, 1);
-    send(&mut app, [key('q')]);
     assert_snapshot!(app.backend());
 }

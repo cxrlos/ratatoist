@@ -18,8 +18,8 @@ use super::sync::{OptimisticOp, new_uuid, startup_sync_request};
 use super::text_field::TextField;
 use super::{Action, Editable, Effect, Event, State};
 use super::{
-    deadline, move_task, quick_add, reminders, reschedule, search, settings, task_labels, undo,
-    upcoming,
+    activity, analytics, deadline, filters, move_task, quick_add, reminders, reschedule, search,
+    selection, settings, task_labels, triage, undo, upcoming,
 };
 use crate::config_write::ThemeNotSaved;
 use crate::keys::{self, Key, Resolution};
@@ -82,6 +82,18 @@ fn theme_saved(state: &mut State, slug: &str, result: Result<(), ThemeNotSaved>)
 }
 
 pub fn update(state: &mut State, event: Event) -> Update {
+    let watch = match event {
+        Event::EditorClosed { .. } => triage::watch_edit(state),
+        _ => None,
+    };
+    let mut update = apply(state, event);
+    update.redraw |= triage::settle(state, watch, &mut update.effects);
+    update.redraw |= triage::follow(state, &mut update.effects);
+    update
+}
+
+/// Applies one event; [`update`] then keeps triage in step with it.
+fn apply(state: &mut State, event: Event) -> Update {
     let mut effects = Vec::new();
     match event {
         Event::Start if state.load_error.is_some() => Update::default(),
@@ -124,15 +136,21 @@ pub fn update(state: &mut State, event: Event) -> Update {
             }
         }
         Event::Synced(result) => {
+            let tasks = state.store.tasks.stamp();
             state.synced(result, &mut effects);
+            filters::store_changed(state, tasks, &mut effects);
             Update::redraw(effects)
         }
         Event::CommandsSent { uuids, result } => {
+            let tasks = state.store.tasks.stamp();
             state.commands_sent(&uuids, result, &mut effects);
+            filters::store_changed(state, tasks, &mut effects);
             Update::redraw(effects)
         }
         Event::QuickAdded { request, result } => {
+            let tasks = state.store.tasks.stamp();
             quick_add::answered(state, &request, result, &mut effects);
+            filters::store_changed(state, tasks, &mut effects);
             Update::redraw(effects)
         }
         Event::Comments {
@@ -151,6 +169,18 @@ pub fn update(state: &mut State, event: Event) -> Update {
             state.completed_loaded(query, result);
             Update::redraw(effects)
         }
+        Event::FilterResults { seq, part, result } => Update {
+            redraw: filters::results_loaded(state, seq, part, result),
+            effects,
+        },
+        Event::Stats(result) => Update {
+            redraw: analytics::stats_loaded(state, result),
+            effects,
+        },
+        Event::Activity { query, result } => Update {
+            redraw: activity::loaded(state, query, result),
+            effects,
+        },
         Event::Live(message) => Update {
             redraw: live::message(state, message, &mut effects),
             effects,
@@ -442,23 +472,36 @@ fn press(state: &mut State, key: Key) -> Update {
 /// exist yet change nothing and ask for no redraw.
 pub fn perform(state: &mut State, action: Action) -> Update {
     let mut effects = Vec::new();
-    let redraw = state.perform(action, &mut effects);
+    let watch = triage::watch(state, action);
+    let mut redraw = state.perform(action, &mut effects);
+    selection::follow_list(state);
+    redraw |= triage::settle(state, watch, &mut effects);
+    redraw |= triage::follow(state, &mut effects);
     Update { redraw, effects }
 }
 
 impl State {
     /// Runs `action`; whether the screen changed.
     fn perform(&mut self, action: Action, effects: &mut Vec<Effect>) -> bool {
+        if let Some(redraw) = selection::perform(self, action, effects) {
+            return redraw;
+        }
         if quick_add::waits_for_id(self, action) {
             return false;
         }
         match action {
             Action::Quit => {
                 info!("quit requested");
-                confirm::quit(self, effects);
-                matches!(self.top_modal(), Some(Modal::Confirm(_)))
+                confirm::quit(effects);
+                false
             }
-            Action::ShowScreen(screen) => self.show_screen(screen),
+            Action::ShowScreen(screen) => {
+                let shown = self.show_screen(screen);
+                if shown && screen == Screen::Analytics {
+                    analytics::shown(self, effects);
+                }
+                shown
+            }
             // Logged out or with a rejected token there is nothing to sync,
             // and a sync answered by the stand-in client would save its token.
             Action::Resync if self.load_error.is_some() => false,
@@ -487,6 +530,9 @@ impl State {
             Action::Confirm => confirm::confirm(self, effects),
             Action::Decline => confirm::decline(self),
             Action::Close => self.close(),
+            Action::ScrollDown if matches!(self.top_modal(), Some(Modal::Activity(_))) => {
+                activity::scroll_down(self, effects)
+            }
             Action::ScrollDown => self.scroll_overlay(1),
             Action::ScrollUp => self.scroll_overlay(-1),
             Action::Accept => self.accept(effects),
@@ -496,9 +542,19 @@ impl State {
             | Action::MoveToTop
             | Action::MoveToBottom
             | Action::HalfPageDown
+            | Action::HalfPageUp
+                if self.screen == Screen::Analytics =>
+            {
+                analytics::scroll(self, action)
+            }
+            Action::MoveDown
+            | Action::MoveUp
+            | Action::MoveToTop
+            | Action::MoveToBottom
+            | Action::HalfPageDown
             | Action::HalfPageUp => self.move_cursor(action, effects),
             Action::LineDown | Action::LineUp => {
-                self.active_pane == Pane::Detail && self.scroll_detail(action)
+                self.active_pane == Pane::Detail && self.scroll_detail(action, effects)
             }
             Action::FocusLeft => self.focus_left(),
             Action::FocusRight => self.focus_right(effects),
@@ -509,7 +565,7 @@ impl State {
                 self.open_detail(effects);
                 true
             }
-            Action::OpenList => self.open_list(),
+            Action::OpenList => self.open_list(effects),
             Action::ToggleComplete => {
                 self.complete_selected_task(effects);
                 true
@@ -552,6 +608,15 @@ impl State {
             Action::ShowSettings => settings::open(self),
             Action::EditConfig => settings::edit_config(self, effects),
             Action::AcceptCompletion => quick_add::accept_completion(self),
+            Action::QueryFilter => filters::query(self, effects),
+            Action::StartSelection => selection::start(self),
+            Action::ToggleMark => selection::toggle_mark(self),
+            Action::ClearSelection => selection::clear(self),
+            Action::StartTriage => triage::start(self, effects),
+            Action::NextTask => triage::step(self, true, effects),
+            Action::PreviousTask => triage::step(self, false, effects),
+            Action::ShowActivity => activity::show(self, effects),
+            Action::LoadOlderActivity => activity::load_older(self, effects),
         }
     }
 
@@ -563,12 +628,13 @@ impl State {
         self.screen = screen;
         self.active_pane = match screen {
             Screen::Projects | Screen::Labels => Pane::Browse,
-            Screen::Inbox | Screen::Today | Screen::Upcoming => Pane::Tasks,
+            Screen::Inbox | Screen::Today | Screen::Upcoming | Screen::Analytics => Pane::Tasks,
         };
         self.list_filter = ListFilter::default();
         self.upcoming_week = 0;
         self.selected_task = 0;
         self.detail_scroll = 0;
+        self.filter_list = None;
         true
     }
 
@@ -592,6 +658,9 @@ impl State {
                 return true;
             }
             None => {}
+        }
+        if self.triage.is_some() {
+            return triage::leave(self);
         }
         match self.active_pane {
             Pane::Detail => {
@@ -627,6 +696,7 @@ impl State {
                 return palette::step(self, action);
             }
             Some(Modal::Search(_)) => return search::step(self, step),
+            Some(Modal::Activity(_)) => return activity::scroll(self, step),
             _ => {}
         }
         if let Some(&Modal::Messages { scroll: before }) = self.top_modal() {
@@ -717,6 +787,9 @@ impl State {
         }
         self.modals.pop();
         match choice {
+            Choice::Priority(priority) if selection::edits_marked(self) => {
+                selection::set_priority(self, priority, effects);
+            }
             Choice::Priority(priority) => self.apply_priority(priority.api(), effects),
             Choice::Sort(sort) => {
                 info!(sort = sort.label(), "sort changed");
@@ -766,7 +839,7 @@ impl State {
     /// the list, the detail follows the focused task.
     fn move_cursor(&mut self, action: Action, effects: &mut Vec<Effect>) -> bool {
         match self.active_pane {
-            Pane::Detail => self.scroll_detail(action),
+            Pane::Detail => self.scroll_detail(action, effects),
             Pane::Tasks => {
                 let before = self.selected_task().map(|task| task.id.clone());
                 self.move_in_tasks(action);
@@ -958,13 +1031,13 @@ impl State {
         } else {
             self.comments.clear();
         }
+        activity::detail_opened(self, &task_id, effects);
         self.fetch_comments(task_id, effects);
     }
 
     fn complete_selected_task(&mut self, effects: &mut Vec<Effect>) {
         let (task_id, was_checked, recurring) = {
-            let visible = self.visible_tasks();
-            let Some(task) = visible.get(self.selected_task) else {
+            let Some(task) = self.selected_task() else {
                 return;
             };
             let recurring = task
@@ -1025,7 +1098,7 @@ impl State {
             return;
         };
         if let Some(reason) = prompt.field.refusal(&text) {
-            prompt.error = Some(reason);
+            prompt.error = Some(reason.into());
             return;
         }
         let field = prompt.field;
@@ -1036,15 +1109,23 @@ impl State {
                     self.submit_field_edit(field, day, effects);
                 }
                 Err(reason) => {
-                    prompt.error = Some(reason);
+                    prompt.error = Some(reason.into());
                     return;
                 }
             },
+            PromptField::FilterQuery => {
+                prompt.error = None;
+                filters::submit(self, &text, effects);
+                return;
+            }
+            PromptField::DueDate if prompt.task_id.is_empty() => {
+                selection::set_due(self, &text, effects);
+            }
             PromptField::Reminder => {
                 let task_id = prompt.task_id.clone();
                 if let Err(reason) = reminders::add(self, &task_id, &text, effects) {
                     if let Some(Modal::Prompt(prompt)) = self.modals.last_mut() {
-                        prompt.error = Some(reason);
+                        prompt.error = Some(reason.into());
                     }
                     return;
                 }
@@ -1134,7 +1215,7 @@ impl State {
                 }
                 serde_json::json!({ "id": task_id, "deadline": sent })
             }
-            PromptField::Reminder => return,
+            PromptField::Reminder | PromptField::FilterQuery => return,
         };
 
         let command = SyncCommand {
@@ -1196,8 +1277,10 @@ impl State {
 
     /// Scrolls the task detail, never past its last row; whether it moved.
     /// Starting from the clamped offset makes the first key up move at once
-    /// even when the content shrank since the last scroll.
-    fn scroll_detail(&mut self, by: Action) -> bool {
+    /// even when the content shrank since the last scroll. A move down
+    /// that ends on the last row asks for the older page of the task's
+    /// activity log.
+    fn scroll_detail(&mut self, by: Action, effects: &mut Vec<Effect>) -> bool {
         let max = self.max_detail_scroll();
         let half_page = (detail::page_height(self, self.screen_size()) / 2).max(1);
         let current = self.detail_scroll.min(max);
@@ -1212,7 +1295,12 @@ impl State {
             _ => current,
         }
         .min(max);
-        self.detail_scroll != before
+        let down = matches!(
+            by,
+            Action::HalfPageDown | Action::LineDown | Action::MoveDown | Action::MoveToBottom
+        );
+        let loading = down && self.detail_scroll == max && activity::load_older(self, effects);
+        self.detail_scroll != before || loading
     }
 
     fn toggle_collapse(&mut self) {

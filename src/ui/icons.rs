@@ -47,6 +47,8 @@ pub struct Icons {
     pub open: &'static str,
     /// The check of a completed task.
     pub completed: &'static str,
+    /// In place of the check of a marked task.
+    pub marked: &'static str,
     /// p1 to p4, always drawn so rows align.
     pub priorities: [&'static str; 4],
     pub recurring: &'static str,
@@ -106,6 +108,7 @@ impl Icons {
 const UNICODE: Icons = Icons {
     open: "○",
     completed: "●",
+    marked: "■",
     priorities: ["▮▮▮", "▮▮▯", "▮▯▯", "···"],
     recurring: "↻",
     inbox: "▣",
@@ -130,6 +133,8 @@ const NERD: Icons = Icons {
     open: "\u{f10c}",
     // nf-fa-check_circle
     completed: "\u{f058}",
+    // nf-fa-check_square
+    marked: "\u{f14a}",
     // nf-fa-angle_double_up, angle_up, angle_down, minus
     priorities: ["\u{f102}", "\u{f106}", "\u{f107}", "\u{f068}"],
     // nf-fa-repeat

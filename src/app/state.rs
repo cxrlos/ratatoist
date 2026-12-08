@@ -5,15 +5,20 @@ use jiff::civil::Date;
 use jiff::{SignedDuration, Timestamp, Zoned};
 use ratatui::layout::Size;
 
-use super::browse::TreeItem;
+use super::activity::ActivityState;
+use super::analytics::AnalyticsState;
+use super::browse::{LabelsItem, TreeItem};
 use super::failure::{ErrorLog, Failure, LoadError};
+use super::filters::{FilterList, FilterRuns};
 use super::live::LiveLink;
 use super::modal::Modal;
 use super::release::ReleaseState;
+use super::selection::Selection;
 use super::settings::Settings;
 use super::store::{Stamped, Store};
-use super::sync::OptimisticOp;
+use super::sync::{OptimisticOp, Unanswered};
 use super::text_field::TextField;
+use super::triage::{ListId as TriageList, Triage};
 use super::undo::UndoEntry;
 use super::view::Lists;
 use crate::auth::Source;
@@ -56,7 +61,7 @@ pub struct State {
     pub selected_project: usize,
     pub selected_task: usize,
     /// The pane that takes keys: a task list, the focused task's detail, or
-    /// the tree of the Projects or Labels screen.
+    /// the tree of the Projects or Filters & labels screen.
     pub active_pane: Pane,
     /// From this many columns on, a task list and the detail of its focused
     /// task show side by side; below it the focused pane fills the body.
@@ -131,9 +136,9 @@ pub struct State {
     pub collapsed_folders: HashSet<String>,
     /// The row the Projects tree focuses, when it is on one.
     pub tree_focus: Option<TreeItem>,
-    /// The label the Labels screen focuses, by name.
-    pub label_focus: Option<String>,
-    /// The label whose tasks the list on the Labels screen shows.
+    /// The filter or label Filters & labels focuses, by id or name.
+    pub label_focus: Option<LabelsItem>,
+    /// The label whose tasks the list on the Filters & labels screen shows.
     pub opened_label: Option<String>,
     /// Projects whose last write was rolled back, with why, until they
     /// change again.
@@ -166,6 +171,9 @@ pub struct State {
     /// What each command still waiting for Todoist does, as `complete "Buy
     /// oat milk"`, keyed by its uuid, to name it if it fails.
     pub(crate) pending_actions: HashMap<String, String>,
+    /// Every command Todoist has not answered, oldest first: sent, queued
+    /// while it cannot be reached, or replayed.
+    pub(crate) unanswered: Vec<Unanswered>,
     /// The writes `u` can reverse, oldest first: each flush of undoable
     /// writes the user made this session, kept while in flight and once
     /// Todoist accepted it.
@@ -182,6 +190,22 @@ pub struct State {
     /// The config read and where to edit it, for the settings overlay and
     /// the live reload.
     pub settings: Settings,
+    /// The tasks marked on the list on screen.
+    pub selection: Selection,
+    /// The triage under way, if any; it takes the screen while it lasts.
+    pub triage: Option<Triage>,
+    /// Where triage was left on each list, for `T` to resume there; kept
+    /// for the session, never cached.
+    pub(crate) triage_places: HashMap<TriageList, Triage>,
+    /// The filter list on screen, a saved filter's or a typed query's.
+    pub filter_list: Option<FilterList>,
+    /// The filter runs' numbering, each saved filter's last count and a
+    /// typed query waiting for its answers.
+    pub filter_runs: FilterRuns,
+    /// What the Analytics screen has loaded.
+    pub analytics: AnalyticsState,
+    /// The activity logs loaded this session.
+    pub activity: ActivityState,
 }
 
 impl State {
@@ -246,11 +270,19 @@ impl State {
             temp_id_pending: HashMap::new(),
             pending_order: Vec::new(),
             pending_actions: HashMap::new(),
+            unanswered: Vec::new(),
             undo_stack: Vec::new(),
             parked: HashMap::new(),
             lists: RefCell::new(None),
             reported_cycles: HashSet::new(),
             settings: Settings::default(),
+            selection: Selection::default(),
+            triage: None,
+            triage_places: HashMap::new(),
+            filter_list: None,
+            filter_runs: FilterRuns::default(),
+            analytics: AnalyticsState::default(),
+            activity: ActivityState::default(),
         }
     }
 
@@ -326,6 +358,8 @@ impl State {
     /// live connection, `polling` while it is down, `idle` while both
     /// pause) and when the last sync was, as `live, synced 4s ago`; or what
     /// is wrong, as `offline` when the last sync could not reach Todoist.
+    /// While queued writes wait or replay, their count takes the place of
+    /// the time, as `offline, 3 queued` or `live, 2 queued`.
     /// `None` before anything has synced or failed, and while an error
     /// screen fills the body, which already says what is wrong.
     pub fn indicator(&self) -> Option<Indicator> {
@@ -337,13 +371,17 @@ impl State {
             SyncHealth::Failing => Some("sync failing"),
             SyncHealth::Fine => None,
         };
+        let queued = match self.queued_count() {
+            0 => None,
+            count => Some(format!("{count} queued")),
+        };
         if let Some(text) = problem {
-            return Some(Indicator {
-                text: text.to_owned(),
-                alert: true,
-            });
+            let text = match queued {
+                Some(queued) => format!("{text}, {queued}"),
+                None => text.to_owned(),
+            };
+            return Some(Indicator { text, alert: true });
         }
-        let ago = age(self.now.duration_since(self.last_sync_at.as_ref()?));
         let mode = if self.is_idle() {
             "idle"
         } else if self.live == LiveLink::Up {
@@ -351,7 +389,13 @@ impl State {
         } else {
             "polling"
         };
-        let text = format!("{mode}, synced {ago} ago");
+        let text = match queued {
+            Some(queued) => format!("{mode}, {queued}"),
+            None => {
+                let ago = age(self.now.duration_since(self.last_sync_at.as_ref()?));
+                format!("{mode}, synced {ago} ago")
+            }
+        };
         Some(Indicator { text, alert: false })
     }
 
@@ -428,15 +472,17 @@ pub enum Screen {
     Upcoming,
     Projects,
     Labels,
+    Analytics,
 }
 
 impl Screen {
-    pub const ALL: [Screen; 5] = [
+    pub const ALL: [Screen; 6] = [
         Screen::Inbox,
         Screen::Today,
         Screen::Upcoming,
         Screen::Projects,
         Screen::Labels,
+        Screen::Analytics,
     ];
 
     /// Its name in the tab row.
@@ -446,7 +492,8 @@ impl Screen {
             Screen::Today => "Today",
             Screen::Upcoming => "Upcoming",
             Screen::Projects => "Projects",
-            Screen::Labels => "Labels",
+            Screen::Labels => "Filters & labels",
+            Screen::Analytics => "Analytics",
         }
     }
 }
@@ -533,7 +580,7 @@ impl Sort {
     }
 }
 
-/// What takes keys on the screen: the tree of the Projects or Labels
+/// What takes keys on the screen: the tree of the Projects or Filters & labels
 /// screen, a task list, or the focused task's detail.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pane {

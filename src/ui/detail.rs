@@ -1,5 +1,5 @@
 //! A task's detail: its content, the field block, the description, its
-//! subtasks, the comments and where it lives. Built as lines already
+//! subtasks, the comments, the activity log and where it lives. Built as lines already
 //! wrapped to the pane, so scrolling counts real rows. A prompt editing the
 //! task draws in place of the field it edits.
 
@@ -12,8 +12,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use super::list::{self, Focus};
-use super::{dates, prompt, style, text};
-use crate::app::{Prompt, PromptField, State};
+use super::{activity, dates, prompt, style, text};
+use crate::app::{Prompt, PromptField, State, plan_has_activity};
+use crate::todoist::ActivityObject;
 use crate::todoist::model::{Comment, Priority, Task};
 
 /// The width of the muted field names, as `Priority  `.
@@ -100,6 +101,18 @@ fn section_name<'a>(state: &'a State, task: &'a Task) -> Option<&'a str> {
             .find(|section| section.id == id)
             .map_or(id, |section| section.name.as_str()),
     )
+}
+
+/// Every line of `task`'s detail wrapped to `width` columns, with
+/// `editing`'s input in place of the field it edits, and the line the input
+/// is on: what triage's card shows.
+pub fn lines(
+    state: &State,
+    task: &Task,
+    width: u16,
+    editing: Option<&Prompt>,
+) -> (Vec<Line<'static>>, Option<usize>) {
+    build(state, task, width, editing)
 }
 
 /// Every line of `task`'s detail wrapped to `width` columns, with
@@ -207,6 +220,15 @@ fn build(
             lines.push(Line::default());
         }
         lines.extend(comment_lines(state, comment, width));
+    }
+
+    // Only what was loaded, or why nothing will be: a detail that follows
+    // the focus asks for nothing.
+    let subject = ActivityObject::Task(task.id.clone());
+    if !plan_has_activity(state) || state.activity.log(&subject).is_some() {
+        lines.push(Line::default());
+        lines.push(Line::styled("Activity", bold));
+        lines.extend(activity::lines(state, &subject, room));
     }
 
     lines.push(Line::default());

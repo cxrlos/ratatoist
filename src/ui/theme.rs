@@ -365,8 +365,24 @@ impl Theme {
         self.normal_text()
     }
 
+    /// The glyph of a marked task.
+    pub fn marked_task(&self) -> Style {
+        self.active_title()
+    }
+
     /// The focused row of a pane without focus: bold, not reversed.
     pub fn unfocused_selection(&self) -> Style {
+        Style::new().add_modifier(Modifier::BOLD)
+    }
+
+    /// A heading inside a pane: a space in the Projects tree, the Filters
+    /// and Labels groups, an Analytics section, triage's end card.
+    pub fn section_heading(&self) -> Style {
+        Style::new().add_modifier(Modifier::BOLD)
+    }
+
+    /// Today's row among other days, as in Analytics' last seven days.
+    pub fn today_row(&self) -> Style {
         Style::new().add_modifier(Modifier::BOLD)
     }
 

@@ -16,7 +16,7 @@ use jiff::civil::Date;
 
 pub use fake::FakeClient;
 pub use http::{ClientConfig, HttpClient};
-use model::{Comment, Task, UserInfo};
+use model::{Activity, Comment, CompletedStats, Task, UserInfo};
 use sync::{SyncRequest, SyncResponse};
 
 /// Reads, writes and live events. Implementations are cheap to clone, so the
@@ -47,6 +47,23 @@ pub trait TodoistClient: Clone + Send + Sync + 'static {
     /// `POST /tasks/quick`: adds the task `text` describes in Todoist's
     /// Quick Add syntax, as the Todoist apps would, and answers with it.
     fn quick_add(&self, text: &str) -> impl Future<Output = Result<Task, ClientError>> + Send;
+
+    /// `GET /tasks/filter`: the tasks one filter query (no top-level comma)
+    /// matches, following cursors to the end.
+    fn filter_tasks(
+        &self,
+        query: &str,
+    ) -> impl Future<Output = Result<Vec<Task>, ClientError>> + Send;
+
+    /// `GET /tasks/completed/stats`: karma, goals, streaks and recent
+    /// completion counts.
+    fn completed_stats(&self) -> impl Future<Output = Result<CompletedStats, ClientError>> + Send;
+
+    /// `GET /activities`: one page of a task's or a project's activity log.
+    fn activities(
+        &self,
+        query: ActivityQuery,
+    ) -> impl Future<Output = Result<ActivityPage, ClientError>> + Send;
 
     /// Messages from the live-updates connection at `url`. The stream ends
     /// when the connection closes.
@@ -104,6 +121,30 @@ impl CompletedWindow {
         let stamp = |day: Date| format!("{day}T00:00:00Z");
         (stamp(self.since), stamp(self.until))
     }
+}
+
+/// Which activity log to load, and from where.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActivityQuery {
+    pub object: ActivityObject,
+    /// The cursor the previous page gave; `None` for the newest page.
+    pub cursor: Option<String>,
+}
+
+/// Whose activity log: a task's, its subtasks' and comments' included, or a
+/// project's, its tasks' included, by id.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ActivityObject {
+    Task(String),
+    Project(String),
+}
+
+/// One page of an activity log, newest first, with the cursor of the page
+/// after it, if there is one.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ActivityPage {
+    pub events: Vec<Activity>,
+    pub next_cursor: Option<String>,
 }
 
 /// What the live-updates connection reports.

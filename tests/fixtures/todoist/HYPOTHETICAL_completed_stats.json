@@ -1,0 +1,51 @@
+{
+  "days_items": [
+    { "date": "2026-11-17", "items": [{ "id": "p-home", "completed": 2 }], "total_completed": 2 },
+    { "date": "2026-11-18", "items": [], "total_completed": 0 },
+    { "date": "2026-11-19", "items": [{ "id": "p-home", "completed": 4 }, { "id": "p-atlas", "completed": 2 }], "total_completed": 6 },
+    { "date": "2026-11-20", "items": [{ "id": "p-atlas", "completed": 4 }], "total_completed": 4 },
+    { "date": "2026-11-21", "items": [{ "id": "p-home", "completed": 1 }], "total_completed": 1 },
+    { "date": "2026-11-22", "items": [{ "id": "p-reading", "completed": 5 }], "total_completed": 5 },
+    { "date": "2026-11-23", "items": [{ "id": "p-inbox", "completed": 3 }], "total_completed": 3 }
+  ],
+  "week_items": [
+    { "from": "2026-11-02", "to": "2026-11-08", "items": [{ "id": "p-home", "completed": 8 }], "total_completed": 8 },
+    { "from": "2026-11-09", "to": "2026-11-15", "items": [], "total_completed": 0 },
+    { "from": "2026-11-16", "to": "2026-11-22", "items": [{ "id": "p-home", "completed": 11 }, { "id": "p-atlas", "completed": 10 }], "total_completed": 21 },
+    { "from": "2026-11-23", "to": "2026-11-29", "items": [{ "id": "p-inbox", "completed": 3 }], "total_completed": 3 }
+  ],
+  "project_colors": { "p-home": "blue", "p-atlas": "red" },
+  "completed_count": 1873,
+  "karma": 8432.0,
+  "karma_trend": "up",
+  "karma_graph_data": [
+    { "date": "2026-11-16", "karma_avg": 8350 },
+    { "date": "2026-11-23", "karma_avg": 8432 }
+  ],
+  "karma_last_update": 7.0,
+  "karma_update_reasons": [
+    {
+      "negative_karma": 0.0,
+      "negative_karma_reasons": [],
+      "new_karma": 8432.0,
+      "positive_karma": 7.0,
+      "positive_karma_reasons": [2],
+      "time": "2026-11-23T08:40:00Z"
+    }
+  ],
+  "goals": {
+    "user": "u-fictional",
+    "user_id": "u-fictional",
+    "daily_goal": 5,
+    "weekly_goal": 25,
+    "ignore_days": [6, 0],
+    "vacation_mode": 0,
+    "karma_disabled": 0,
+    "current_daily_streak": { "count": 4, "start": "2026-11-20", "end": "2026-11-23" },
+    "current_weekly_streak": { "count": 2, "start": "2026-11-09", "end": "2026-11-22" },
+    "last_daily_streak": { "count": 3, "start": "2026-11-10", "end": "2026-11-12" },
+    "last_weekly_streak": { "count": 1, "start": "2026-10-19", "end": "2026-10-25" },
+    "max_daily_streak": { "count": 12, "start": "2026-09-01", "end": "2026-09-12" },
+    "max_weekly_streak": { "count": 8, "start": "2026-06-01", "end": "2026-07-26" }
+  }
+}

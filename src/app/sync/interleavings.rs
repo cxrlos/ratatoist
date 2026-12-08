@@ -5,10 +5,15 @@
 //! The server is a model: each change bumps a version, a sync token is the
 //! version it was read at, and a delta carries every task changed since
 //! its token. Commands may be applied, refused, or lost (applied or not)
-//! with a network error. The server handles requests in any order, and
-//! its answers reach the client in the order it handled them.
+//! with a network error, which queues them until a sync succeeds and
+//! replays them; a read may be lost too, which queues the writes after it.
+//! The server applies a command's uuid once and answers `ok` to it again.
+//! A second property serves the requests in the order sent, as the sync
+//! lane does, and checks that the user's newest write to each field wins.
+//! It handles requests in any order, and its answers reach the client in
+//! the order it handled them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use proptest::prelude::*;
 use proptest::test_runner::FileFailurePersistence;
@@ -73,6 +78,8 @@ fn fate() -> impl Strategy<Value = Fate> {
 struct Server {
     version: u64,
     tasks: BTreeMap<String, (u64, Task)>,
+    /// The uuids of the commands applied.
+    applied: HashSet<String>,
 }
 
 impl Server {
@@ -81,7 +88,11 @@ impl Server {
             .iter()
             .map(|id| (id.to_string(), (0, task(id, "0", false))))
             .collect();
-        Self { version: 0, tasks }
+        Self {
+            version: 0,
+            tasks,
+            applied: HashSet::new(),
+        }
     }
 
     fn change(&mut self, id: &str, edit: impl FnOnce(&mut Task)) {
@@ -93,6 +104,9 @@ impl Server {
     }
 
     fn apply(&mut self, command: &SyncCommand) {
+        if !self.applied.insert(command.uuid.clone()) {
+            return;
+        }
         let id = command.args["id"].as_str().unwrap_or_default().to_owned();
         match command.r#type.as_str() {
             "item_update" => {
@@ -250,6 +264,11 @@ impl World {
 
     fn serve(&mut self, request: Request, fate: Fate) -> Event {
         let request = match request {
+            Request::Read(_)
+                if matches!(fate, Fate::LostAfterApplying | Fate::LostBeforeApplying) =>
+            {
+                return Event::Synced(Err(ClientError::Network("offline".to_owned())));
+            }
             Request::Read(read) => {
                 return Event::Synced(Ok(Box::new(self.server.delta(&read.sync_token))));
             }
@@ -267,26 +286,35 @@ impl World {
                 result: Err(ClientError::Network("connection reset".to_owned())),
             };
         }
-        let status = match fate {
-            Fate::Refused => SyncCommandResult::Err(SyncCommandError {
-                error_code: 22,
-                error: "Item not found".to_owned(),
-            }),
+        let status = |uuid: &String| match fate {
+            Fate::Refused if !self.server.applied.contains(uuid) => {
+                SyncCommandResult::Err(SyncCommandError {
+                    error_code: 22,
+                    error: "Item not found".to_owned(),
+                })
+            }
             _ => SyncCommandResult::Ok("ok".to_owned()),
         };
+        let statuses = uuids.iter().map(|u| (u.clone(), status(u))).collect();
         let mut response = self.server.delta(&request.sync_token);
-        response.sync_status = uuids.iter().map(|u| (u.clone(), status.clone())).collect();
+        response.sync_status = statuses;
         Event::CommandsSent {
             uuids,
             result: Ok(Box::new(response)),
         }
     }
 
-    /// Serves and delivers everything still in flight, oldest first, then
-    /// one last incremental sync.
+    /// Serves and delivers everything still in flight, oldest first, with
+    /// a sync whenever writes wait in the queue, then one last incremental
+    /// sync.
     fn settle(&mut self) {
-        while !self.to_server.is_empty() || !self.to_client.is_empty() {
-            if self.to_server.is_empty() {
+        while !self.to_server.is_empty()
+            || !self.to_client.is_empty()
+            || self.state.has_queued_writes()
+        {
+            if self.to_server.is_empty() && self.to_client.is_empty() {
+                self.run(Step::Sync);
+            } else if self.to_server.is_empty() {
                 self.run(Step::Deliver);
             } else {
                 self.run(Step::Serve {
@@ -296,6 +324,7 @@ impl World {
             }
         }
         assert!(self.state.temp_id_pending.is_empty());
+        assert_eq!(self.state.queued_count(), 0);
         self.run(Step::Sync);
         self.run(Step::Serve {
             pick: 0,
@@ -316,6 +345,24 @@ fn command(kind: &str, id: &str, content: Option<&str>) -> SyncCommand {
         uuid: new_uuid(),
         args,
     }
+}
+
+/// A step of a lane: the user's writes, and requests served in the order
+/// sent, as the runtime's sync lane sends them, each one possibly lost.
+fn lane_step() -> impl Strategy<Value = Step> {
+    let task = 0..IDS.len();
+    let lost = prop_oneof![
+        2 => Just(Fate::Applied),
+        1 => Just(Fate::LostAfterApplying),
+        1 => Just(Fate::LostBeforeApplying),
+    ];
+    prop_oneof![
+        3 => (task.clone(), any::<u8>()).prop_map(|(task, content)| Step::Rename { task, content }),
+        2 => task.prop_map(|task| Step::Toggle { task }),
+        1 => Just(Step::Sync),
+        3 => lost.prop_map(|fate| Step::Serve { pick: 0, fate }),
+        3 => Just(Step::Deliver),
+    ]
 }
 
 /// Each task as `(id, content, checked)`, by id.
@@ -346,5 +393,33 @@ proptest! {
         let remote = shown(world.server.tasks.values().map(|(_, t)| t.clone()));
         prop_assert_eq!(local, remote);
         prop_assert!(world.state.parked.is_empty());
+    }
+
+    /// With nobody else writing and nothing refused, a flush lost anywhere
+    /// in a lane of several never lets an older write land over a newer
+    /// one: each field ends as the user last set it.
+    #[test]
+    fn the_newest_write_to_each_field_wins(steps in prop::collection::vec(lane_step(), 0..40)) {
+        let mut world = World::new();
+        let mut expected = shown(world.server.tasks.values().map(|(_, t)| t.clone()));
+        for step in steps {
+            let id = match &step {
+                Step::Rename { task, .. } | Step::Toggle { task } => Some(IDS[*task]),
+                _ => None,
+            };
+            world.run(step);
+            if let Some(task) = id.and_then(|id| world.state.store.tasks.by_id(id)) {
+                for row in &mut expected {
+                    if row.0 == task.id {
+                        *row = (task.id.clone(), task.content.clone(), task.checked);
+                    }
+                }
+            }
+        }
+        world.settle();
+
+        let remote = shown(world.server.tasks.values().map(|(_, t)| t.clone()));
+        prop_assert_eq!(&remote, &expected);
+        prop_assert_eq!(shown(world.state.store.tasks.iter().cloned()), expected);
     }
 }

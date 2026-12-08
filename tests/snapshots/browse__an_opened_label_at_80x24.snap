@@ -2,11 +2,11 @@
 source: tests/browse.rs
 expression: app.backend()
 ---
-" [1] │ [2] │ [3] │ [4] │ [5] Labels                      polling, synced 0s ago "
+" [1] │ [2] │ [3] │ [4] │ [5] Filters & labels │ [6]      polling, synced 0s ago "
 "┌@errand───────────────────────────────────────────────────────────────────────┐"
 "│Inbox (2)                                                                     │"
 "│› ○ Return the library books  @errand                            Nov 21 ▮▯▯ P3│"
-"│  ○ 🎂 Order a cake for Saturday  @errand                  Nov 27 12:00 ▮▮▮ P1│" Hidden by multi-width symbols: [(6, "o")]
+"│  ○ 🎂 Order a cake for Saturday  @errand                  Nov 27 12:00 ▮▮▮ P1│" Hidden by multi-width symbols: [(6, "a")]
 "│Home (1)                                                                      │"
 "│  ○ Replace the hallway bulb  @quick @errand                            ··· P4│"
 "│Kitchen renovation (1)                                                        │"

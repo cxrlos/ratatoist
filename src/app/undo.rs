@@ -140,7 +140,8 @@ pub fn can_undo(state: &State) -> bool {
     state.undo_stack.last().is_some_and(UndoEntry::settled)
 }
 
-/// Sends the inverse of the newest write; whether the screen changed.
+/// Sends the inverse of the newest entry, in flushes of at most 100
+/// commands; whether the screen changed.
 pub(crate) fn undo(state: &mut State, effects: &mut Vec<Effect>) -> bool {
     if !can_undo(state) {
         return false;
@@ -167,7 +168,7 @@ pub(crate) fn undo(state: &mut State, effects: &mut Vec<Effect>) -> bool {
     } else {
         format!("Undid: {undone}")
     });
-    state.send_unrecorded(writes, effects);
+    state.send_in_flushes(writes, effects);
     state.keep_focus_on(focused, effects);
     true
 }

@@ -1,6 +1,7 @@
 //! The local cache: the store and its sync token in `cache.json` in the
 //! cache folder, so a start paints the last known tasks at once and asks
-//! Todoist only for what changed since (ADR 0003).
+//! Todoist only for what changed since (ADR 0003), with every command
+//! Todoist has not answered, sent again after the first sync (ADR 0007).
 
 use std::fs::OpenOptions;
 use std::io::{self, Write};
@@ -10,7 +11,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::app::{State, Store};
+use crate::app::{QueuedWrite, State, Store};
+use crate::todoist::model::Task;
 
 const FILE: &str = "cache.json";
 
@@ -20,7 +22,7 @@ const OLD_SYNC_STATE: &str = "sync_state.json";
 
 /// Bumped whenever the shape of [`Cache`] or of the store changes, so an
 /// older file is discarded instead of half read.
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 
 /// What `cache.json` holds. Never the API token.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -29,7 +31,16 @@ pub struct Cache {
     /// The Todoist user the store belongs to.
     pub user_id: String,
     pub sync_token: String,
+    /// The store with every write applied, Todoist's answer or not, but a
+    /// quick add's, which is never sent again.
     pub store: Store,
+    /// Every command Todoist has not answered, oldest first.
+    #[serde(default)]
+    pub queue: Vec<QueuedWrite>,
+    /// What syncs brought for tasks the queue holds, applied once their
+    /// writes settle.
+    #[serde(default)]
+    pub parked: Vec<Task>,
 }
 
 impl Cache {
@@ -41,11 +52,17 @@ impl Cache {
         if state.sync_token == "*" || state.sync_token.is_empty() {
             return None;
         }
+        let mut store = state.store.clone();
+        store
+            .tasks
+            .retain(|task| !crate::app::is_being_added(state, &task.id));
         Some(Self {
             version: SCHEMA_VERSION,
             user_id,
             sync_token: state.sync_token.clone(),
-            store: state.store.clone(),
+            store,
+            queue: state.queued_writes(),
+            parked: state.parked.values().cloned().collect(),
         })
     }
 
@@ -159,6 +176,8 @@ mod tests {
             user_id: "u1".to_owned(),
             sync_token: "token-1".to_owned(),
             store,
+            queue: Vec::new(),
+            parked: Vec::new(),
         }
     }
 

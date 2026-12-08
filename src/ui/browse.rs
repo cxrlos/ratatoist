@@ -1,15 +1,14 @@
-//! The Projects and Labels screens: one row per folder, project or label,
-//! the focused one highlighted, each with its open-task count; Enter lists
-//! the focused one's tasks.
+//! The Projects and Filters & labels screens: one row per folder, project,
+//! saved filter or label, the focused one highlighted, each with its count;
+//! Enter lists the focused one's tasks.
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use super::list::{self, Focus};
 use super::{style, text};
-use crate::app::{State, TreeRow};
+use crate::app::{LabelsRow, Screen, State, TreeRow};
 
 /// The Projects tree in `area`: the personal space, then each workspace
 /// with its folders, the projects indented under their parents.
@@ -56,7 +55,7 @@ pub fn render_projects(state: &State, frame: &mut Frame, area: Rect) {
         let mut name = match row {
             TreeRow::Space(name) => Line::styled(
                 name.clone().unwrap_or_else(|| "Personal".to_owned()),
-                Style::new().add_modifier(Modifier::BOLD),
+                theme.section_heading(),
             ),
             TreeRow::Folder { name, open, .. } => Line::from(vec![
                 Span::raw("  "),
@@ -109,35 +108,69 @@ pub fn render_projects(state: &State, frame: &mut Frame, area: Rect) {
     }
 }
 
-/// Every label with its open-task count, favourites first.
+/// Filters & labels: the saved filters, favourites first, each with the
+/// size of its last list once one loaded and the frozen ones muted, then
+/// every label with its open-task count, favourites first.
 pub fn render_labels(state: &State, frame: &mut Frame, area: Rect) {
     let theme = state.theme();
     let icons = state.icons();
-    let block = list::pane_block("Labels", area, Focus::Alone, theme);
+    let block = list::pane_block(Screen::Labels.title(), area, Focus::Alone, theme);
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
-    let rows = state.label_rows();
+    let rows = state.labels_screen_rows();
     if rows.is_empty() {
-        empty(state, frame, inner, "No labels.");
+        empty(state, frame, inner, "No filters or labels.");
         return;
     }
     let focused = state.browse_focus_index();
+    let focused_line = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| row.item().is_some())
+        .nth(focused)
+        .map_or(0, |(line, _)| line);
     let cells = cells();
-    let offset = list::visible_offset(focused, inner);
+    let offset = list::visible_offset(focused_line, inner);
     let muted = style::muted(theme);
+    let heading = theme.section_heading();
     for (line, (line_area, row)) in inner.rows().zip(rows.iter().skip(offset)).enumerate() {
-        let is_focused = line + offset == focused;
+        let is_focused = line + offset == focused_line;
         let [marker, name_area] = cells.areas(line_area);
         if is_focused {
             text::draw(frame, Span::raw(icons.focus), marker);
         }
-        let mut name = vec![Span::raw(format!("@{}", row.name))];
-        if row.favourite {
+        let (name, favourite, count) = match row {
+            LabelsRow::Filters => {
+                text::draw(frame, Line::styled("Filters", heading), name_area);
+                continue;
+            }
+            LabelsRow::Labels => {
+                text::draw(frame, Line::styled("Labels", heading), name_area);
+                continue;
+            }
+            LabelsRow::Filter(filter) => {
+                let name = if filter.frozen {
+                    Span::styled(format!("  {}", filter.name), muted)
+                } else {
+                    Span::raw(format!("  {}", filter.name))
+                };
+                (name, filter.favourite, filter.count)
+            }
+            LabelsRow::Label(label) => (
+                Span::raw(format!("  @{}", label.name)),
+                label.favourite,
+                Some(label.count),
+            ),
+        };
+        let mut name = vec![name];
+        if favourite {
             name.push(Span::raw(" "));
             name.push(Span::styled(icons.favourite, theme.favorite_icon()));
         }
-        name.push(Span::styled(format!("  {}", row.count), muted));
+        if let Some(count) = count {
+            name.push(Span::styled(format!("  {count}"), muted));
+        }
         text::draw(frame, Line::from(name), name_area);
         if is_focused {
             frame

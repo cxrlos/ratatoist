@@ -2,7 +2,7 @@
 source: tests/deadline.rs
 expression: app.backend()
 ---
-" [1] Inbox │ [2] Today │ [3] Upcoming │ [4] Projects │ [5] Labels                                polling, synced 0s ago "
+" [1] Inbox │ [2] Today │ [3] Upcoming │ [4] Projects │ [5] Filters & labels │ [6] Analytics      polling, synced 0s ago "
 "┌Inbox─────────────────────────────────────────────────────────────────┐┏Inbox━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓"
 "│  ○ Call the plumber about the leaking tap  @phone  ✉1    today ▮▮▯ P2│┃買い物リストを作る                            ┃" Hidden by multi-width symbols: [(74, "e"), (76, "e"), (78, " "), (80, "h"), (82, " "), (84, "i"), (86, "e"), (88, "i"), (90, "s")]
 "│  ○ Return the library books  @errand                    Nov 21 ▮▯▯ P3│┃                                              ┃"

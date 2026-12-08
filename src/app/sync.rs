@@ -3,21 +3,23 @@
 
 use std::collections::HashSet;
 
+use serde::{Deserialize, Serialize};
 use tracing::{error, info};
 
-use super::Effect;
 use super::failure::{ErrorKind, Failure, LoadError};
 use super::state::{Pane, State, SyncHealth};
 use super::store::{Store, Table};
 use super::undo::UndoEntry;
 use super::view::{cycles, parents};
+use super::{Effect, activity, selection};
 use crate::todoist::model::{Folder, Project, Reminder, Task, UserInfo};
 use crate::todoist::sync::{SyncCommand, SyncCommandResult, SyncRequest, SyncResponse};
 use crate::todoist::{ClientError, CompletedQuery};
 
 /// What local state looked like before an optimistic write, so it can be
-/// rolled back if Todoist rejects the command or it never arrives.
-#[derive(Debug, Clone)]
+/// rolled back if Todoist rejects the command. Serde, so the cache keeps
+/// it with its queued write.
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum OptimisticOp {
     TaskAdded {
         temp_id: String,
@@ -88,11 +90,12 @@ impl OptimisticOp {
 }
 
 /// What a full sync reads: at startup and on a forced re-sync.
-const FULL_SYNC_RESOURCES: [&str; 11] = [
+const FULL_SYNC_RESOURCES: [&str; 12] = [
     "items",
     "projects",
     "sections",
     "labels",
+    "filters",
     "notes",
     "collaborators",
     "workspaces",
@@ -103,14 +106,18 @@ const FULL_SYNC_RESOURCES: [&str; 11] = [
 ];
 
 /// What an incremental sync reads.
-const INCREMENTAL_SYNC_RESOURCES: [&str; 6] = [
+const INCREMENTAL_SYNC_RESOURCES: [&str; 7] = [
     "items",
     "projects",
     "sections",
     "labels",
+    "filters",
     "notes",
     "reminders",
 ];
+
+/// The most commands one flush carries, as the Sync API allows.
+pub(crate) const MAX_COMMANDS_PER_FLUSH: usize = 100;
 
 /// How long after a merge the cache is written, so a burst of merges
 /// writes it once.
@@ -182,15 +189,50 @@ impl State {
     /// runtime to send the commands in one flush. Every command names a
     /// different task: the rollback snapshots are absolute `before` values
     /// that do not compose when two edits of the same task share a flush.
-    /// A rejected command rolls back only its own write; a failed flush
-    /// rolls back all of them. A new write to a task clears its failed
-    /// mark.
+    /// A rejected command rolls back only its own write; a flush that
+    /// failed with an answer rolls back all of them, and one that never
+    /// reached Todoist queues them. A new write to a task clears its
+    /// failed mark.
     /// The undoable writes among them join the undo stack as one entry.
     pub(crate) fn send_commands(
         &mut self,
         writes: Vec<(SyncCommand, Option<OptimisticOp>)>,
         effects: &mut Vec<Effect>,
     ) {
+        self.record_undo(&writes);
+        self.send_unrecorded(writes, effects);
+    }
+
+    /// Sends `writes` in order, in flushes of at most
+    /// [`MAX_COMMANDS_PER_FLUSH`] commands, each flush as
+    /// [`State::send_unrecorded`] sends it: for writes to many tasks, one
+    /// command per task. The undoable writes among all of them join the
+    /// undo stack as one entry, so one `u` reverses the whole batch.
+    pub(crate) fn send_batch(
+        &mut self,
+        writes: Vec<(SyncCommand, Option<OptimisticOp>)>,
+        effects: &mut Vec<Effect>,
+    ) {
+        self.record_undo(&writes);
+        self.send_in_flushes(writes, effects);
+    }
+
+    /// [`State::send_unrecorded`] in flushes of at most
+    /// [`MAX_COMMANDS_PER_FLUSH`] commands, in order.
+    pub(crate) fn send_in_flushes(
+        &mut self,
+        writes: Vec<(SyncCommand, Option<OptimisticOp>)>,
+        effects: &mut Vec<Effect>,
+    ) {
+        let mut writes = writes.into_iter().peekable();
+        while writes.peek().is_some() {
+            let flush = writes.by_ref().take(MAX_COMMANDS_PER_FLUSH).collect();
+            self.send_unrecorded(flush, effects);
+        }
+    }
+
+    /// Pushes the undo entry of the undoable writes among `writes`, if any.
+    fn record_undo(&mut self, writes: &[(SyncCommand, Option<OptimisticOp>)]) {
         let actions: Vec<String> = writes
             .iter()
             .map(|(command, op)| self.describe(command, op.as_ref()))
@@ -203,11 +245,11 @@ impl State {
         if let Some(entry) = UndoEntry::of(self, &named) {
             self.undo_stack.push(entry);
         }
-        self.send_unrecorded(writes, effects);
     }
 
     /// [`State::send_commands`] for writes that never join the undo stack:
-    /// an undo's own.
+    /// an undo's own. While writes queue ([`State::writes_queue`]) they
+    /// join the queue instead of going out.
     pub(crate) fn send_unrecorded(
         &mut self,
         writes: Vec<(SyncCommand, Option<OptimisticOp>)>,
@@ -230,12 +272,18 @@ impl State {
                 self.rolled_back.remove(task_id);
             }
             self.pending_actions.insert(command.uuid.clone(), action);
+            if matches!(command.r#type.as_str(), "item_close" | "item_complete") {
+                super::analytics::completion_sent(self, &command.uuid);
+            }
             if let Some(op) = op {
                 self.temp_id_pending.insert(command.uuid.clone(), op);
                 self.pending_order.push(command.uuid.clone());
             }
-            commands.push(command);
+            if self.track(&command) {
+                commands.push(command);
+            }
         }
+        self.mark_cache_dirty();
         if !commands.is_empty() {
             effects.push(Effect::SendCommands(commands));
         }
@@ -274,6 +322,30 @@ impl State {
                 && project_id == rolled_back
             {
                 before.clone_from(snapshot);
+            }
+        }
+    }
+
+    /// The writes sent after the write `uuid`, to the same tasks, now
+    /// start from its snapshot of `fields`: Todoist will not have those
+    /// from it.
+    fn rebase_fields(&mut self, uuid: &str, fields: &[String]) {
+        let Some(op) = self.temp_id_pending.get(uuid).cloned() else {
+            return;
+        };
+        let Some(from) = self.pending_order.iter().position(|u| u == uuid) else {
+            return;
+        };
+        for later in self.pending_order.iter().skip(from + 1) {
+            let Some(later) = self.temp_id_pending.get_mut(later) else {
+                continue;
+            };
+            for before in later.snapshots_mut() {
+                if let Some(snapshot) = op.snapshots().iter().find(|s| s.id == before.id) {
+                    for field in fields {
+                        copy_field(before, snapshot, field);
+                    }
+                }
             }
         }
     }
@@ -325,6 +397,11 @@ impl State {
                     effects.push(Effect::ForgetOldSyncState);
                 }
                 self.open_live(effects);
+                // Another user's queue must not reach this account: it
+                // waits for the user to be confirmed.
+                if self.user_to_confirm.is_none() {
+                    self.replay(effects);
+                }
             }
             Err(e) if never_synced && ErrorKind::of(&e, &self.now) == ErrorKind::TokenRejected => {
                 error!("todoist rejected the token");
@@ -397,6 +474,7 @@ impl State {
             self.comments = updated.clone();
         }
         self.report_cycles();
+        selection::merged(self, full);
 
         self.take_sync_token(token);
         self.last_sync_at = Some(self.now.clone());
@@ -536,10 +614,14 @@ impl State {
         self.comments.clear();
         self.completed_cache.clear();
         self.oldest_completed.clear();
+        self.analytics = super::AnalyticsState::default();
         self.rolled_back.clear();
         self.pending_due.clear();
-        self.parked.clear();
+        self.drop_unanswered();
         self.undo_stack.clear();
+        activity::clear(self);
+        selection::clear(self);
+        super::triage::clear(self);
         self.loading = true;
         self.selected_task = 0;
         let request = full_sync_request();
@@ -549,9 +631,8 @@ impl State {
     }
 
     /// The cache write due by `now`: once [`CACHE_DEBOUNCE`] has passed
-    /// since a merge changed the store, and never while a command is
-    /// unanswered, since the store then holds a write Todoist may still
-    /// reject.
+    /// since a merge or a write changed the store. A command Todoist has
+    /// not answered goes in with it, to be sent again on the next start.
     pub(crate) fn cache_save_due(&mut self, now: jiff::Timestamp) -> Option<Effect> {
         let since = self.cache_dirty_since?;
         if now.duration_since(since) < CACHE_DEBOUNCE {
@@ -567,7 +648,8 @@ impl State {
     /// The cache write the store still needs, whatever the debounce says:
     /// the runtime asks when the app stops.
     pub fn unsaved_cache(&self) -> Option<Effect> {
-        (self.cache_dirty_since.is_some() && self.temp_id_pending.is_empty())
+        self.cache_dirty_since
+            .is_some()
             .then_some(Effect::SaveCache)
     }
 
@@ -604,6 +686,7 @@ impl State {
         }
         self.websocket_url = user.websocket_url;
         self.open_live(effects);
+        self.replay(effects);
     }
 
     pub(crate) fn clamp_selected_task(&mut self) {
@@ -622,8 +705,46 @@ impl State {
         effects: &mut Vec<Effect>,
     ) {
         match result {
-            Ok(resp) => self.command_results(*resp, effects),
-            Err(e) => self.command_failed(uuids, &e),
+            Ok(resp) => {
+                for uuid in uuids {
+                    if matches!(resp.sync_status.get(uuid), Some(SyncCommandResult::Ok(_))) {
+                        self.supersede_older(uuid);
+                    }
+                }
+                for uuid in uuids {
+                    self.answered(uuid);
+                }
+                self.command_results(*resp, effects);
+                // The flush reached Todoist, so the queue can follow it.
+                if self.sync_health == SyncHealth::Offline {
+                    self.sync_health = SyncHealth::Fine;
+                }
+                self.replay(effects);
+            }
+            Err(ClientError::Network(message)) => self.commands_queued(uuids, &message),
+            Err(e) => {
+                for uuid in uuids {
+                    self.answered(uuid);
+                }
+                self.command_failed(uuids, &e);
+            }
+        }
+    }
+
+    /// The flush carrying `uuids` never reached Todoist: its writes stay
+    /// applied and queued, and the writes after them queue too until a
+    /// sync succeeds. Each is logged, not shown: the indicator says so.
+    fn commands_queued(&mut self, uuids: &[String], message: &str) {
+        self.sync_health = SyncHealth::Offline;
+        self.requeue(uuids);
+        let error = ClientError::Network(message.to_owned());
+        for uuid in uuids {
+            let action = self
+                .pending_actions
+                .get(uuid)
+                .cloned()
+                .unwrap_or_else(|| "send a change".to_owned());
+            self.log_failure(Failure::from_client(action, &error, &self.now));
         }
     }
 
@@ -636,6 +757,8 @@ impl State {
         let statuses = std::mem::take(&mut resp.sync_status);
         for (uuid, status) in &statuses {
             let action = self.pending_actions.remove(uuid);
+            let accepted = matches!(status, SyncCommandResult::Ok(_));
+            super::analytics::settled(self, uuid, accepted);
             match status {
                 SyncCommandResult::Err(error) => {
                     let action = action.unwrap_or_else(|| "send a change".to_owned());
@@ -678,8 +801,10 @@ impl State {
     /// The flush carrying `uuids` failed with `error`: each of its writes
     /// rolls back and becomes the notice and a log entry.
     fn command_failed(&mut self, uuids: &[String], error: &ClientError) {
+        self.mark_cache_dirty();
         let mut failures = Vec::new();
         for uuid in uuids {
+            super::analytics::settled(self, uuid, false);
             let action = self
                 .pending_actions
                 .remove(uuid)
@@ -717,6 +842,21 @@ impl State {
         }
         for task_id in parked_for {
             self.release_parked(&task_id);
+        }
+    }
+
+    /// The queued write `uuid` has nothing left to send: newer writes
+    /// Todoist accepted set all of it. It settles as an accepted write
+    /// does, with no failure, and leaves the undo stack.
+    fn superseded(&mut self, uuid: &str) {
+        self.answered(uuid);
+        self.pending_actions.remove(uuid);
+        super::analytics::settled(self, uuid, false);
+        self.undo_dropped(uuid);
+        if let Some((_, op)) = self.take_pending(uuid) {
+            for task_id in op.tasks() {
+                self.release_parked(task_id);
+            }
         }
     }
 
@@ -869,11 +1009,11 @@ impl State {
     /// `temp_id_pending` is deliberate: the incoming full sync replaces the
     /// task list wholesale, so a late command result must not revert against it.
     pub(crate) fn force_full_resync(&mut self, effects: &mut Vec<Effect>) {
-        self.temp_id_pending.clear();
-        self.pending_order.clear();
-        self.pending_actions.clear();
-        self.parked.clear();
+        self.drop_unanswered();
         self.undo_stack.clear();
+        activity::clear(self);
+        selection::clear(self);
+        super::triage::clear(self);
         let request = full_sync_request();
         self.sync_token = request.sync_token.clone();
         // Written with token `*`, the cache is deleted: what it holds may be
@@ -928,6 +1068,9 @@ impl State {
         query: CompletedQuery,
         result: Result<Vec<crate::todoist::model::Task>, ClientError>,
     ) {
+        if query.project_id.is_none() {
+            return super::analytics::history_loaded(self, query.window, result);
+        }
         match result {
             Ok(loaded) => {
                 let pid = query.project_id.unwrap_or_default();
@@ -1028,6 +1171,25 @@ fn command_task(command: &SyncCommand) -> Option<&str> {
         .and_then(serde_json::Value::as_str)
 }
 
+/// Sets the task `field` of `to` to its value in `from`.
+fn copy_field(to: &mut Task, from: &Task, field: &str) {
+    match field {
+        "content" => to.content.clone_from(&from.content),
+        "description" => to.description.clone_from(&from.description),
+        "priority" => to.priority = from.priority,
+        "labels" => to.labels.clone_from(&from.labels),
+        "due" => to.due.clone_from(&from.due),
+        "deadline" => to.deadline.clone_from(&from.deadline),
+        "duration" => to.duration.clone_from(&from.duration),
+        "checked" => to.checked = from.checked,
+        "project_id" => to.project_id.clone_from(&from.project_id),
+        "section_id" => to.section_id.clone_from(&from.section_id),
+        "parent_id" => to.parent_id.clone_from(&from.parent_id),
+        "child_order" => to.child_order = from.child_order,
+        _ => {}
+    }
+}
+
 fn collect_project_subtree(parent_id: Option<&str>, all: &[Project], out: &mut Vec<Project>) {
     let mut children: Vec<&Project> = all
         .iter()
@@ -1043,6 +1205,11 @@ fn collect_project_subtree(parent_id: Option<&str>, all: &[Project], out: &mut V
         collect_project_subtree(Some(&child.id), all, out);
     }
 }
+
+mod queue;
+
+pub use queue::QueuedWrite;
+pub(crate) use queue::Unanswered;
 
 #[cfg(test)]
 mod interleavings;

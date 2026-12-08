@@ -1,8 +1,8 @@
-//! The Projects and Labels screens: the tree of projects (the personal
-//! space, then each workspace with its folders) and the list of labels,
-//! each row with its open-task count. Enter lists the focused project's or
-//! label's tasks, so every task action works on them, and Esc comes back
-//! here with the focus where it was.
+//! The Projects and Filters & labels screens: the tree of projects (the
+//! personal space, then each workspace with its folders), and the saved
+//! filters then the labels, each row with its count. Enter lists the
+//! focused project's, filter's or label's tasks, so every task action works
+//! on them, and Esc comes back here with the focus where it was.
 
 use std::collections::{HashMap, HashSet};
 
@@ -10,7 +10,7 @@ use super::effect::Effect;
 use super::state::{Pane, Screen, State};
 use super::sync::OptimisticOp;
 use super::view::is_open;
-use super::{Action, ListFilter};
+use super::{Action, ListFilter, filters};
 use crate::todoist::model::Project;
 use crate::todoist::sync::SyncCommand;
 
@@ -58,7 +58,7 @@ impl TreeRow {
     }
 }
 
-/// One row of the Labels screen.
+/// One row of the Filters & labels screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LabelRow {
     pub name: String,
@@ -67,7 +67,95 @@ pub struct LabelRow {
     pub count: usize,
 }
 
+/// A row of Filters & labels the focus can rest on: a saved filter by id
+/// or a label by name, so it stays put while they change around it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LabelsItem {
+    Filter(String),
+    Label(String),
+}
+
+/// One saved filter on Filters & labels.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilterRow {
+    pub id: String,
+    pub name: String,
+    pub favourite: bool,
+    /// Over the plan's filter limit: listed muted, and it does not open.
+    pub frozen: bool,
+    /// The size of its last list, once one has loaded this session.
+    pub count: Option<usize>,
+}
+
+/// One row of Filters & labels: a group's heading, a filter or a label.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LabelsRow {
+    /// The heading of the saved filters.
+    Filters,
+    /// The heading of the labels.
+    Labels,
+    Filter(FilterRow),
+    Label(LabelRow),
+}
+
+impl LabelsRow {
+    /// The focusable item this row is, if any.
+    pub fn item(&self) -> Option<LabelsItem> {
+        match self {
+            LabelsRow::Filters | LabelsRow::Labels => None,
+            LabelsRow::Filter(row) => Some(LabelsItem::Filter(row.id.clone())),
+            LabelsRow::Label(row) => Some(LabelsItem::Label(row.name.clone())),
+        }
+    }
+}
+
 impl State {
+    /// The saved filters, favourites first and then in their order, each
+    /// with its last list's size.
+    pub fn filter_rows(&self) -> Vec<FilterRow> {
+        let mut filters: Vec<_> = self
+            .store
+            .filters
+            .iter()
+            .filter(|filter| !filter.is_deleted)
+            .collect();
+        filters.sort_by_key(|filter| (!filter.is_favorite, filter.item_order));
+        filters
+            .into_iter()
+            .map(|filter| FilterRow {
+                id: filter.id.clone(),
+                name: filter.name.clone(),
+                favourite: filter.is_favorite,
+                frozen: filter.is_frozen,
+                count: self.filter_runs.counts.get(&filter.id).copied(),
+            })
+            .collect()
+    }
+
+    /// Filters & labels: the Filters group, then the Labels group, each
+    /// under its heading while it has rows.
+    pub fn labels_screen_rows(&self) -> Vec<LabelsRow> {
+        let mut rows = Vec::new();
+        let filters = self.filter_rows();
+        if !filters.is_empty() {
+            rows.push(LabelsRow::Filters);
+            rows.extend(filters.into_iter().map(LabelsRow::Filter));
+        }
+        let labels = self.label_rows();
+        if !labels.is_empty() {
+            rows.push(LabelsRow::Labels);
+            rows.extend(labels.into_iter().map(LabelsRow::Label));
+        }
+        rows
+    }
+
+    fn labels_items(&self) -> Vec<LabelsItem> {
+        self.labels_screen_rows()
+            .iter()
+            .filter_map(LabelsRow::item)
+            .collect()
+    }
+
     /// The Projects tree, in Todoist's order: the personal space, then
     /// each workspace with its projects outside a folder and then each
     /// folder's. The Inbox has its own screen and is left out; a folded
@@ -192,14 +280,14 @@ impl State {
         }
     }
 
-    /// Where the focus is among the focusable rows of the tree or the
-    /// labels: the first one when it rests on none.
+    /// Where the focus is among the focusable rows of the tree or Filters
+    /// & labels: the first one when it rests on none.
     pub fn browse_focus_index(&self) -> usize {
         match self.screen {
             Screen::Labels => self
                 .label_focus
                 .as_ref()
-                .and_then(|focus| self.label_rows().iter().position(|r| &r.name == focus))
+                .and_then(|focus| self.labels_items().iter().position(|item| item == focus))
                 .unwrap_or(0),
             _ => {
                 let items = self.tree_items();
@@ -221,7 +309,7 @@ impl State {
     /// Moves the focus of the Projects tree or the labels by `action`.
     pub(crate) fn move_in_browse(&mut self, action: Action) -> bool {
         let len = match self.screen {
-            Screen::Labels => self.label_rows().len(),
+            Screen::Labels => self.labels_items().len(),
             _ => self.tree_items().len(),
         };
         let Some(last) = len.checked_sub(1) else {
@@ -243,14 +331,14 @@ impl State {
     fn focus_browse_row(&mut self, index: usize) {
         match self.screen {
             Screen::Labels => {
-                self.label_focus = self.label_rows().get(index).map(|row| row.name.clone());
+                self.label_focus = self.labels_items().get(index).cloned();
             }
             _ => self.tree_focus = self.tree_items().get(index).cloned(),
         }
     }
 
-    /// Opens the task list of the focused project or label.
-    pub(crate) fn open_list(&mut self) -> bool {
+    /// Opens the task list of the focused project, filter or label.
+    pub(crate) fn open_list(&mut self, effects: &mut Vec<Effect>) -> bool {
         if self.active_pane != Pane::Browse {
             return false;
         }
@@ -266,13 +354,17 @@ impl State {
             }
             Screen::Labels => {
                 let index = self.browse_focus_index();
-                let Some(row) = self.label_rows().into_iter().nth(index) else {
-                    return false;
-                };
-                self.label_focus = Some(row.name.clone());
-                self.opened_label = Some(row.name);
+                match self.labels_items().into_iter().nth(index) {
+                    Some(LabelsItem::Filter(id)) => return filters::open_saved(self, &id, effects),
+                    Some(LabelsItem::Label(name)) => {
+                        self.label_focus = Some(LabelsItem::Label(name.clone()));
+                        self.opened_label = Some(name);
+                        self.filter_list = None;
+                    }
+                    None => return false,
+                }
             }
-            Screen::Inbox | Screen::Today | Screen::Upcoming => return false,
+            Screen::Inbox | Screen::Today | Screen::Upcoming | Screen::Analytics => return false,
         }
         self.active_pane = Pane::Tasks;
         self.list_filter = ListFilter::default();
@@ -281,7 +373,7 @@ impl State {
         true
     }
 
-    /// From a list opened on Projects or Labels back to its tree, focused
+    /// From a list opened on Projects or Filters & labels back to its tree, focused
     /// on the project or label it listed.
     pub(crate) fn back_to_browse(&mut self) {
         if self.screen == Screen::Projects
@@ -290,6 +382,7 @@ impl State {
             self.tree_focus = Some(TreeItem::Project(project.id.clone()));
         }
         self.active_pane = Pane::Browse;
+        self.filter_list = None;
         self.list_filter = ListFilter::default();
         self.selected_task = 0;
         self.detail_scroll = 0;

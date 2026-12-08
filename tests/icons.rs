@@ -60,7 +60,7 @@ fn screen(app: &App<TestBackend>) -> String {
 
 /// Every glyph of `icons`, in field order.
 fn all(icons: &Icons) -> Vec<&'static str> {
-    let mut glyphs = vec![icons.open, icons.completed];
+    let mut glyphs = vec![icons.open, icons.completed, icons.marked];
     glyphs.extend(icons.priorities);
     glyphs.extend([
         icons.recurring,
@@ -86,7 +86,7 @@ fn priority_and_check_glyphs_are_pairwise_distinct_in_both_sets() {
     for set in IconSet::ALL {
         let icons = set.icons();
         let mut glyphs: Vec<&str> = Priority::ALL.map(|p| icons.priority(p)).to_vec();
-        glyphs.extend([icons.check(false), icons.check(true)]);
+        glyphs.extend([icons.check(false), icons.check(true), icons.marked]);
 
         let distinct: HashSet<&str> = glyphs.iter().copied().collect();
 

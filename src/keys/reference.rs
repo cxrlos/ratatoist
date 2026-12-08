@@ -18,7 +18,7 @@ pub fn keymap_reference() -> String {
          notation `config.toml` uses, and each table heading names the config table that \
          rebinds its actions; see [Configuration](config.md#keys).\n\
          \n\
-         The projects pane takes the Projects keys, then the Projects and Labels keys. \
+         The projects pane takes the Projects keys, then the Projects and Filters & labels keys. \
          Everywhere keys apply under all of them, and an overlay takes only the Overlays keys.\n\
          \n\
          While the quick-add line or a prompt is open, a character typed without Ctrl or Alt \

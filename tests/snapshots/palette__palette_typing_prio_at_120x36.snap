@@ -2,7 +2,7 @@
 source: tests/palette.rs
 expression: text(&app)
 ---
- [1] Inbox │ [2] Today │ [3] Upcoming │ [4] Projects │ [5] Labels                                polling, synced 0s ago 
+ [1] Inbox │ [2] Today │ [3] Upcoming │ [4] Projects │ [5] Filters & labels │ [6] Analytics      polling, synced 0s ago 
 ┏Inbox━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓┌Inbox─────────────────────────────────────────┐
 ┃› ○ Buy oat milk  @er┌ Palette ─────────────────────────────────────────────────────────────────┐                     │
 ┃  ○ Call the dentist │ : prio                                                                   │                     │
@@ -11,8 +11,8 @@ expression: text(&app)
 ┃    ○ Book the train │ Focus the pane on the right                                            l │                     │
 ┃  ○ Read the reading-│ Move the task to another project or section                            m │                     │
 ┃                     │ Complete the task, or reopen it                                        x │                     │
+┃                     │ Step through this list one task at a time                              T │                     │
 ┃                     │ Edit the description                                                   E │                     │
-┃                     │                                                                          │                     │
 ┃                     │                                                                          │                     │
 ┃                     │                                                                          │                     │
 ┃                     │                                                                          │                     │

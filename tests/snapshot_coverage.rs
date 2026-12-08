@@ -8,8 +8,8 @@
 use std::path::Path;
 
 use ratatoist::app::{
-    Confirm, Confirmed, Modal, Palette, Picker, PickerKind, Prompt, PromptField, QuickAdd, Screen,
-    Search,
+    ActivityOverlay, Confirm, Confirmed, Modal, Palette, Picker, PickerKind, Prompt, PromptField,
+    QuickAdd, Screen, Search,
 };
 
 /// What shows each screen and overlay: its name, then the snapshot in
@@ -33,6 +33,21 @@ const SNAPSHOTS: &[(&str, &str, &str)] = &[
         "frame__labels_at_80x24",
     ),
     (
+        "Analytics",
+        "frame__analytics_at_120x36",
+        "frame__analytics_at_80x24",
+    ),
+    (
+        "Triage",
+        "triage__a_card_with_a_description_and_comments_at_120x36",
+        "triage__a_card_with_a_description_and_comments_at_80x24",
+    ),
+    (
+        "Activity",
+        "activity__activity_overlay_at_120x36",
+        "activity__activity_overlay_at_80x24",
+    ),
+    (
         "Cheatsheet",
         "cheatsheet__cheatsheet_at_120x36",
         "cheatsheet__cheatsheet_at_80x24",
@@ -54,8 +69,8 @@ const SNAPSHOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Confirm",
-        "confirm__the_quit_confirm_at_120x36",
-        "confirm__the_quit_confirm_at_80x24",
+        "confirm__the_resync_confirm_at_120x36",
+        "confirm__the_resync_confirm_at_80x24",
     ),
     (
         "Messages",
@@ -91,6 +106,7 @@ fn screen_name(screen: Screen) -> &'static str {
         Screen::Upcoming => "Upcoming",
         Screen::Projects => "Projects",
         Screen::Labels => "Labels",
+        Screen::Analytics => "Analytics",
     }
 }
 
@@ -106,6 +122,7 @@ fn modal_name(modal: &Modal) -> &'static str {
         Modal::Search(_) => "Search",
         Modal::Settings { .. } => "Settings",
         Modal::QuickAdd(_) => "QuickAdd",
+        Modal::Activity(_) => "Activity",
     }
 }
 
@@ -127,7 +144,7 @@ fn every_modal() -> Vec<Modal> {
             subject: String::new(),
             consequences: Vec::new(),
             verb: "",
-            confirmed: Confirmed::Quit,
+            confirmed: Confirmed::Resync,
         }),
         Modal::Messages { scroll: 0 },
         Modal::Prompt(Prompt {
@@ -139,6 +156,10 @@ fn every_modal() -> Vec<Modal> {
         Modal::Search(Search::default()),
         Modal::Settings { scroll: 0 },
         Modal::QuickAdd(QuickAdd::default()),
+        Modal::Activity(ActivityOverlay {
+            project_id: String::new(),
+            scroll: 0,
+        }),
     ]
 }
 
