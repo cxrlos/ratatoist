@@ -485,7 +485,12 @@ impl State {
             .unwrap_or("Tasks")
     }
 
+    /// The focused task, or while triage lasts the card's task, whether or
+    /// not the list still shows it.
     pub fn selected_task(&self) -> Option<&Task> {
+        if self.triage.is_some() {
+            return super::triage::card_task(self);
+        }
         self.with_lists(|lists| {
             lists
                 .tasks

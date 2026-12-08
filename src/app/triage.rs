@@ -3,8 +3,9 @@
 //!
 //! `T` takes the list's open tasks once, in row order with folds respected,
 //! so completing or moving one never reshuffles what comes next. While
-//! triage lasts the list's focus follows the card's task, so every task
-//! edit applies to it with its usual key; completing it, moving it and
+//! triage lasts `State::selected_task` is the card's task, whether or not
+//! the list still shows it, so every task edit applies to it with its
+//! usual key, `x` reopening a completed one; completing it, moving it and
 //! changing its due date step on to the next task. Esc keeps the place for
 //! that list for the session, and `T` on the same list resumes there.
 
@@ -455,9 +456,10 @@ fn move_to(
 
 /// Keeps triage in step with the app after any event: it ends, keeping its
 /// place, when another list shows; a card whose task has gone passes on to
-/// the next one; and the list's focus follows the card's task, so the task
-/// edits apply to it, or rests on no task when the list no longer shows
-/// it. Whether the card changed.
+/// the next one; and the list's focus follows the card's task's row, or
+/// rests on no row when the list no longer shows it (the task edits still
+/// act on the card's task through `State::selected_task`). Whether the
+/// card changed.
 pub(crate) fn follow(state: &mut State, effects: &mut Vec<Effect>) -> bool {
     let Some(triage) = &state.triage else {
         return false;
@@ -485,7 +487,6 @@ pub(crate) fn follow(state: &mut State, effects: &mut Vec<Effect>) -> bool {
         .as_ref()
         .and_then(Triage::card_id)
         .map(str::to_owned);
-    // No row: the task edits find no task to act on.
     state.selected_task = card
         .and_then(|id| state.task_row(&id))
         .unwrap_or(usize::MAX);

@@ -1037,8 +1037,7 @@ impl State {
 
     fn complete_selected_task(&mut self, effects: &mut Vec<Effect>) {
         let (task_id, was_checked, recurring) = {
-            let visible = self.visible_tasks();
-            let Some(task) = visible.get(self.selected_task) else {
+            let Some(task) = self.selected_task() else {
                 return;
             };
             let recurring = task

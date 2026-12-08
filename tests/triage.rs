@@ -574,3 +574,48 @@ fn the_end_card_at_120x36() {
 fn the_end_card_at_80x24() {
     assert_snapshot!(fresh_screen(&mut end_card(80, 24)));
 }
+
+#[test]
+fn x_then_k_then_x_reopens_the_completed_card() {
+    let mut app = demo();
+    let ids = open_ids(&app);
+    keys(&mut app, "T");
+    let sent = commands(&keys(&mut app, "x"));
+    send(&mut app, [accepted(&sent)]);
+    assert!(
+        task(&app, &ids[0]).checked,
+        "a plain task completes for good"
+    );
+
+    keys(&mut app, "k");
+    assert_eq!(card(&app).as_deref(), Some(ids[0].as_str()));
+    let sent = commands(&keys(&mut app, "x"));
+
+    assert_eq!(sent.len(), 1, "x reopens the card's task");
+    assert_eq!(sent[0].r#type, "item_reopen");
+    assert_eq!(sent[0].args["id"], json!(ids[0]));
+    assert!(!task(&app, &ids[0]).checked);
+}
+
+#[test]
+fn k_back_onto_a_task_moved_off_the_list_then_p_sets_its_priority() {
+    let mut app = demo();
+    let ids = open_ids(&app);
+    keys(&mut app, "T");
+    keys(&mut app, "m");
+    send(
+        &mut app,
+        "Home".chars().map(key).chain([press(KeyCode::Enter)]),
+    );
+    assert_eq!(task(&app, &ids[0]).project_id, "p-home");
+    assert_eq!(card(&app).as_deref(), Some(ids[1].as_str()));
+
+    keys(&mut app, "k");
+    assert_eq!(card(&app).as_deref(), Some(ids[0].as_str()));
+    keys(&mut app, "p");
+    let sent = commands(&keys(&mut app, "1"));
+
+    assert_eq!(sent.len(), 1, "p edits the card's task");
+    assert_eq!(sent[0].args["id"], json!(ids[0]));
+    assert_eq!(task(&app, &ids[0]).priority, 4);
+}
