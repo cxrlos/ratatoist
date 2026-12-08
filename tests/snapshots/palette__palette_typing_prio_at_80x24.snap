@@ -8,12 +8,12 @@ expression: text(&app)
 │ │ : prio                                                                   │2│
 │ │──────────────────────────────────────────────────────────────────────────│4│
 │ │ Change the priority                                                    p │3│
+│ │ Open the task or project in Todoist's web app                          o │4│
 │ │ Move the task to another project or section                            m │4│
-│ │ Complete the task, or reopen it                                        x │4│
+│ │ Complete the task, or reopen it                                        x │ │
 │ │ Step through this list one task at a time                              T │ │
 │ │ Edit the description                                                   E │ │
-│ │                                                                          │ │
-│ │                                                                          │ │
+│ │ Copy a Markdown link to the task or project                           ym │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

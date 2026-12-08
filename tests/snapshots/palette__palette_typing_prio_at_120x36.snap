@@ -8,13 +8,13 @@ expression: text(&app)
 ┃  ○ Call the dentist │ : prio                                                                   │                     │
 ┃  ○ Water the plants │──────────────────────────────────────────────────────────────────────────│                     │
 ┃  ▿ Plan the winter t│ Change the priority                                                    p │                     │
-┃    ○ Book the train │ Focus the pane on the right                                            l │                     │
-┃  ○ Read the reading-│ Move the task to another project or section                            m │                     │
+┃    ○ Book the train │ Open the task or project in Todoist's web app                          o │                     │
+┃  ○ Read the reading-│ Focus the pane on the right                                            l │                     │
+┃                     │ Move the task to another project or section                            m │                     │
 ┃                     │ Complete the task, or reopen it                                        x │                     │
 ┃                     │ Step through this list one task at a time                              T │                     │
 ┃                     │ Edit the description                                                   E │                     │
-┃                     │                                                                          │                     │
-┃                     │                                                                          │                     │
+┃                     │ Copy a Markdown link to the task or project                           ym │                     │
 ┃                     │                                                                          │                     │
 ┃                     │                                                                          │                     │
 ┃                     │                                                                          │                     │

@@ -36,5 +36,5 @@ expression: app.backend()
 "┃  ○ Réserver la crêperie pour l'annive… Nov 26 ▮▮▯ P2 Inbox           ┃│                                              │"
 "┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛└──────────────────────────────────────────────┘"
 " Move │ j down  k up  gg top  G bottom  C-d/C-u page  h/l pane                                                          "
-" Do   │ Enter open  Esc close  ? keys  : palette  / search  u undo  q quit                                              "
+" Do   │ Enter open  Esc close  o browser  y copy  ? keys  : palette  / search  u undo  q quit                           "
 " View │ ]/[ week  z fold  f filter  vs sort  x complete  a add  p priority  d due  e/E edit  c comment                  "
