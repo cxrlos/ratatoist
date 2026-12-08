@@ -3,7 +3,9 @@ use std::borrow::Cow;
 use crossterm::event::KeyCode;
 
 use super::{Context, Key};
-use crate::app::{self, Action, Editable, ListFilter, Modal, Pane, RescheduleTo, Screen, State};
+use crate::app::{
+    self, Action, CopyWhat, Editable, ListFilter, Modal, Pane, RescheduleTo, Screen, State,
+};
 use crate::ui;
 
 /// One action as the user sees it: what it is called, where it applies,
@@ -230,6 +232,14 @@ const TRIAGE: &[Context] = &[Context::Triage];
 /// triage's card.
 const EDITS: &[Context] = &[Context::List, Context::Detail, Context::Triage];
 const OVERLAY: &[Context] = &[Context::Overlay];
+/// What has a page in Todoist's web app: a task wherever one is focused,
+/// and a project on the Projects screen.
+const WEB: &[Context] = &[
+    Context::List,
+    Context::Detail,
+    Context::Triage,
+    Context::Projects,
+];
 /// Esc steps back from everything but the top level of a screen, and
 /// leaves triage.
 const CLOSES: &[Context] = &[
@@ -1239,6 +1249,54 @@ pub static ACTIONS: &[ActionSpec] = &[
         available: app::can_load_older_activity,
     },
     ActionSpec {
+        action: Action::OpenInBrowser,
+        id: "open-in-browser",
+        description: "Open the task or project in Todoist's web app",
+        label: "open in browser",
+        group: Group::Screen,
+        hint: None,
+        contexts: WEB,
+        overlays: &[],
+        default_keys: &[&[Key::char('o')]],
+        available: |_| false,
+    },
+    ActionSpec {
+        action: Action::Copy(CopyWhat::Url),
+        id: "copy-url",
+        description: "Copy the link to the task or project",
+        label: "copy link",
+        group: Group::Screen,
+        hint: None,
+        contexts: WEB,
+        overlays: &[],
+        default_keys: &[&[Key::char('y'), Key::char('u')]],
+        available: |_| false,
+    },
+    ActionSpec {
+        action: Action::Copy(CopyWhat::Content),
+        id: "copy-content",
+        description: "Copy the task's content or the project's name",
+        label: "copy text",
+        group: Group::Screen,
+        hint: None,
+        contexts: WEB,
+        overlays: &[],
+        default_keys: &[&[Key::char('y'), Key::char('t')]],
+        available: |_| false,
+    },
+    ActionSpec {
+        action: Action::Copy(CopyWhat::MarkdownLink),
+        id: "copy-markdown-link",
+        description: "Copy a Markdown link to the task or project",
+        label: "copy Markdown link",
+        group: Group::Screen,
+        hint: None,
+        contexts: WEB,
+        overlays: &[],
+        default_keys: &[&[Key::char('y'), Key::char('m')]],
+        available: |_| false,
+    },
+    ActionSpec {
         action: Action::SkipRelease,
         id: "skip-release",
         description: "Skip this release",
@@ -1588,24 +1646,6 @@ mod tests {
         a.overlays.iter().all(|kind| !b.overlays.contains(kind))
             && !a.overlays.is_empty()
             && !b.overlays.is_empty()
-    }
-
-    /// Keys later milestones claim stay unbound outside overlays.
-    #[test]
-    fn reserved_keys_stay_unbound() {
-        let reserved = ['o', 'y'];
-        for preset in Preset::ALL {
-            for spec in ACTIONS.iter().filter(|spec| spec.contexts != OVERLAY) {
-                for keys in preset.default_keys(spec) {
-                    let first = keys.first().and_then(|key| key.typed());
-                    assert!(
-                        first.is_none_or(|c| !reserved.contains(&c)),
-                        "{} takes a reserved key",
-                        spec.id
-                    );
-                }
-            }
-        }
     }
 
     #[test]

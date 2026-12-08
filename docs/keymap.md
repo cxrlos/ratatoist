@@ -69,6 +69,10 @@ While the quick-add line or a prompt is open, a character typed without Ctrl or 
 | `start-selection` | `V` | `V` | Mark the focused task and start selecting |
 | `start-triage` | `T` | `T` | Step through this list one task at a time |
 | `load-older-completed` |  |  | Load older completed tasks |
+| `open-in-browser` | `o` | `o` | Open the task or project in Todoist's web app |
+| `copy-url` | `yu` | `yu` | Copy the link to the task or project |
+| `copy-content` | `yt` | `yt` | Copy the task's content or the project's name |
+| `copy-markdown-link` | `ym` | `ym` | Copy a Markdown link to the task or project |
 
 ## Task detail (`[keys.detail]`)
 
@@ -103,6 +107,10 @@ While the quick-add line or a prompt is open, a character typed without Ctrl or 
 | `postpone-overdue` | `to` | `to` | Move every overdue task to today |
 | `start-triage` | `T` | `T` | Step through this list one task at a time |
 | `load-older-activity` |  |  | Load older activity |
+| `open-in-browser` | `o` | `o` | Open the task or project in Todoist's web app |
+| `copy-url` | `yu` | `yu` | Copy the link to the task or project |
+| `copy-content` | `yt` | `yt` | Copy the task's content or the project's name |
+| `copy-markdown-link` | `ym` | `ym` | Copy a Markdown link to the task or project |
 
 ## Projects and Filters & labels (`[keys.browse]`)
 
@@ -124,6 +132,10 @@ While the quick-add line or a prompt is open, a character typed without Ctrl or 
 | --- | --- | --- | --- |
 | `toggle-favourite` | `s` | `s` | Mark or unmark the project as a favourite |
 | `show-activity` | `A` | `A` | Show the focused project's activity |
+| `open-in-browser` | `o` | `o` | Open the task or project in Todoist's web app |
+| `copy-url` | `yu` | `yu` | Copy the link to the task or project |
+| `copy-content` | `yt` | `yt` | Copy the task's content or the project's name |
+| `copy-markdown-link` | `ym` | `ym` | Copy a Markdown link to the task or project |
 
 ## Upcoming (`[keys.upcoming]`)
 
@@ -160,6 +172,10 @@ While the quick-add line or a prompt is open, a character typed without Ctrl or 
 | `due-tomorrow` | `tm` | `tm` | Move the due date to tomorrow |
 | `due-next-week` | `tw` | `tw` | Move the due date to next Monday |
 | `due-none` | `tn` | `tn` | Remove the due date |
+| `open-in-browser` | `o` | `o` | Open the task or project in Todoist's web app |
+| `copy-url` | `yu` | `yu` | Copy the link to the task or project |
+| `copy-content` | `yt` | `yt` | Copy the task's content or the project's name |
+| `copy-markdown-link` | `ym` | `ym` | Copy a Markdown link to the task or project |
 
 ## Analytics (`[keys.analytics]`)
 

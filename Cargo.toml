@@ -17,12 +17,15 @@ path = "src/main.rs"
 [dependencies]
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
+clap_complete = "4.6.12"
 crossterm = { version = "0.29.0", features = ["event-stream"] }
 etcetera = "0.11.0"
 futures-util = "0.3.34"
 jiff = { version = "0.2.42", features = ["serde"] }
 keyring-core = "1.0.1"
 nucleo-matcher = "0.3.1"
+# Never wikilinks: versions before 0.13.6 parse them in exponential time.
+pulldown-cmark = { version = "0.13.6", default-features = false }
 rand = "0.10"
 ratatui = "0.30"
 rpassword = "7.5.4"
@@ -50,6 +53,7 @@ dbus-secret-service-keyring-store = { version = "1.0.1", features = ["crypto-rus
 linux-keyutils-keyring-store = "1.0.0"
 
 [dev-dependencies]
+clap_mangen = "0.3.4"
 insta = "1.49.0"
 portable-pty = "0.9.0"
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }

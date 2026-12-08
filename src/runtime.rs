@@ -722,6 +722,7 @@ impl<C: TodoistClient> Outside<'_, C> {
                     warn!("{error:#}");
                 }
             }
+            Effect::Copy(_) => {}
             // `drive` runs the editor itself: it needs the app to redraw.
             Effect::OpenEditor { .. } | Effect::EditConfig { .. } => {}
         }

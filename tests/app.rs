@@ -267,7 +267,7 @@ fn a_key_that_changes_nothing_does_not_redraw() {
     let mut app = app();
     let frames = app.frames_drawn();
 
-    send(&mut app, [key('y'), key('Y'), press(KeyCode::F(5))]);
+    send(&mut app, [key('Z'), key('Y'), press(KeyCode::F(5))]);
 
     assert_eq!(app.frames_drawn(), frames);
 }

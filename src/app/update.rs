@@ -617,6 +617,7 @@ impl State {
             Action::PreviousTask => triage::step(self, false, effects),
             Action::ShowActivity => activity::show(self, effects),
             Action::LoadOlderActivity => activity::load_older(self, effects),
+            Action::OpenInBrowser | Action::Copy(_) => false,
         }
     }
 

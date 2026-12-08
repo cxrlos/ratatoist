@@ -69,6 +69,9 @@ pub enum Effect {
     SaveTheme(String),
     /// Open this page in the user's browser. Nothing comes back.
     OpenUrl(String),
+    /// Put this text on the system clipboard through the terminal (OSC 52).
+    /// Nothing comes back.
+    Copy(String),
     /// Hand the terminal to the user's editor on a temporary file holding
     /// `text`, for `writing`. Answered by [`super::Event::EditorClosed`].
     OpenEditor {
