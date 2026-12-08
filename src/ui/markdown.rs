@@ -217,6 +217,19 @@ impl<'t> Renderer<'t> {
             }
             TagEnd::Item => {
                 self.flush();
+                if matches!(
+                    self.containers.last(),
+                    Some(Container::Item {
+                        marker: Some(_),
+                        ..
+                    })
+                ) {
+                    let mut prefix = self.prefix(true);
+                    if let Some((marker, _)) = prefix.last_mut() {
+                        marker.truncate(marker.trim_end().len());
+                    }
+                    self.lines.push(Line::from(to_spans(prefix)));
+                }
                 self.containers.pop();
             }
             TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough => {
@@ -726,6 +739,12 @@ mod tests {
     #[test]
     fn inline_code_in_image_alt_text_joins_the_alt() {
         assert_eq!(rendered("![a `b` c](u)", 80), ["[image: a b c] u"]);
+    }
+
+    #[test]
+    fn an_empty_list_item_keeps_its_marker() {
+        assert_eq!(rendered("- a\n-\n- c", 20), ["• a", "•", "• c"]);
+        assert_eq!(rendered("1. a\n2.\n3. c", 20), ["1. a", "2.", "3. c"]);
     }
 
     #[test]
