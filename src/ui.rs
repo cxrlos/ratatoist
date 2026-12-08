@@ -23,6 +23,7 @@ mod settings;
 pub mod style;
 pub mod text;
 pub mod theme;
+mod too_small;
 mod triage;
 mod upcoming;
 pub mod which_key;
@@ -39,11 +40,16 @@ use crate::keys::{self, Context};
 pub const MAX_NOTICE_ROWS: usize = 3;
 
 /// Draws the whole screen from `state`: the tab row, the current screen's
-/// body, the notice, the overlays over the body, then the bottom bar.
+/// body, the notice, the overlays over the body, then the bottom bar. Below
+/// [`MIN_COLUMNS`] by [`MIN_ROWS`] it draws only the too-small screen.
 pub fn draw(frame: &mut Frame, state: &State) {
     let theme = state.theme();
     let area = frame.area();
     frame.buffer_mut().set_style(area, style::base(theme));
+    if area.width < MIN_COLUMNS || area.height < MIN_ROWS {
+        too_small::render(state, frame, area);
+        return;
+    }
     let notice = notice_rows(state, area.width);
     let [tabs_area, body_area, notice_area, bar_area] = areas(area, notice.len());
 
@@ -199,6 +205,12 @@ fn render_sync_indicator(state: &State, frame: &mut Frame, area: Rect, tabs_widt
     frame.render_widget(Span::styled(text, style), right);
     width
 }
+
+/// The fewest columns the screen is drawn in; below it, or below
+/// [`MIN_ROWS`], the frame only says the terminal is too small.
+pub const MIN_COLUMNS: u16 = 40;
+/// The fewest rows the screen is drawn in.
+pub const MIN_ROWS: u16 = 10;
 
 /// The tab row, the body, the notice and the bottom bar, top to bottom. The
 /// notice takes `notice_rows` rows, none when it is empty.

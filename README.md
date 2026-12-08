@@ -4,7 +4,7 @@
 ░▀░▀░▀░▀░░▀░░▀░▀░░▀░░▀▀▀░▀▀▀░▀▀▀░░▀░
 </pre></div>
 
-A keyboard-first terminal client for [Todoist](https://todoist.com). It runs on Linux and macOS.
+A keyboard-first terminal client for [Todoist](https://todoist.com). It runs on Linux and macOS, in a terminal of at least 40 columns by 10 rows.
 
 [![crates.io](https://img.shields.io/crates/v/ratatoist.svg)](https://crates.io/crates/ratatoist)
 
