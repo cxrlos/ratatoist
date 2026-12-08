@@ -118,8 +118,6 @@ gh api repos/cxrlos/ratatoist/rulesets/27865560 \
    `set-version` changes three files: the version in `Cargo.toml` and `Cargo.lock`, and the newest section's heading and compare link in `CHANGELOG.md`, keeping its notes. `git diff --stat` must list only those.
 3. Wait for CI on the release PR, then merge it. release-plz publishes `1.0.0`, tags `v1.0.0`, and dist releases it as usual.
 
-After `1.0.0` is out, `features_always_increment_minor` does nothing (on `1.x` a `feat` bumps the minor anyway), so a `chore` PR deletes it from `release-plz.toml` and rewrites this page's opening paragraph: from `1.0.0` on, a `fix` bumps the patch version, a `feat` the minor version, and a breaking change (`!` or `BREAKING CHANGE:`) the major version.
-
 ## First release (0.6.0)
 
 `ratatoist` is not on crates.io yet, so the first publish is mine. Setup steps 1 to 4 come first.

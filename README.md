@@ -24,7 +24,7 @@ cargo binstall ratatoist
 # Homebrew
 brew install cxrlos/tap/ratatoist
 
-# Nix, run once or install into your profile
+# Nix, run once or install into your profile (builds main, not a release)
 nix run github:cxrlos/ratatoist
 nix profile install github:cxrlos/ratatoist
 
