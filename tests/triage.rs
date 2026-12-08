@@ -9,7 +9,7 @@ use insta::assert_snapshot;
 use jiff::Zoned;
 use jiff::tz::TimeZone;
 use ratatoist::app::{
-    App, Effect, Event, Modal, Pane, Screen, State, triage_card_task, triage_tally,
+    Action, App, Effect, Event, Modal, Pane, Screen, State, triage_card_task, triage_tally,
 };
 use ratatoist::runtime::{UiSettings, initial_state_from};
 use ratatoist::todoist::demo::{self, DemoClient};
@@ -833,4 +833,101 @@ fn a_cache_dropped_for_another_user_ends_triage_and_forgets_every_kept_place() {
         Some(ids[0].as_str()),
         "T starts afresh"
     );
+}
+
+fn ctrl(c: char) -> Event {
+    Event::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL))
+}
+
+fn scroll(app: &App<TestBackend>) -> u16 {
+    app.state().detail_scroll
+}
+
+fn can_run(app: &App<TestBackend>, action: Action) -> bool {
+    ratatoist::keys::spec(action)
+        .unwrap()
+        .availability(app.state())
+        .can_run()
+}
+
+#[test]
+fn the_card_at_80x24_scrolled_to_details_after_ctrl_d() {
+    let mut app = card_with_comments(80, 24);
+    send(&mut app, [ctrl('d')]);
+    let shown = fresh_screen(&mut app);
+    assert!(shown.contains("Details"), "{shown}");
+    assert!(shown.contains("Created"), "{shown}");
+    assert_snapshot!(shown);
+}
+
+#[test]
+fn ctrl_e_and_ctrl_y_scroll_the_card_a_row_and_never_past_its_last_line() {
+    let mut app = card_with_comments(80, 24);
+    send(&mut app, [ctrl('e')]);
+    assert_eq!(scroll(&app), 1);
+    send(&mut app, (0..30).map(|_| ctrl('e')));
+    let bottom = scroll(&app);
+    assert!(fresh_screen(&mut app).contains("Created"));
+    assert!(!can_run(&app, Action::LineDown));
+    assert!(!can_run(&app, Action::HalfPageDown));
+    send(&mut app, [ctrl('d')]);
+    assert_eq!(scroll(&app), bottom);
+
+    send(&mut app, [ctrl('y')]);
+    assert_eq!(scroll(&app), bottom - 1);
+    send(&mut app, [ctrl('u'), ctrl('u')]);
+    assert_eq!(scroll(&app), 0);
+    assert!(!can_run(&app, Action::LineUp));
+    assert!(!can_run(&app, Action::HalfPageUp));
+    assert!(can_run(&app, Action::LineDown));
+}
+
+#[test]
+fn a_card_that_fits_does_not_scroll() {
+    let mut app = card_with_comments(120, 36);
+    assert!(!can_run(&app, Action::LineDown));
+    assert!(!can_run(&app, Action::HalfPageDown));
+    send(&mut app, [ctrl('d'), ctrl('e')]);
+    assert_eq!(scroll(&app), 0);
+}
+
+#[test]
+fn the_card_at_80x24_back_at_the_top_after_j() {
+    let mut app = card_with_comments(80, 24);
+    send(&mut app, [ctrl('d')]);
+    assert!(scroll(&app) > 0);
+    keys(&mut app, "j");
+    assert_eq!(scroll(&app), 0);
+    assert_snapshot!(fresh_screen(&mut app));
+}
+
+#[test]
+fn k_shows_the_card_before_from_its_top() {
+    let mut app = card_with_comments(80, 24);
+    send(&mut app, [ctrl('d')]);
+    keys(&mut app, "j");
+    send(&mut app, [ctrl('e')]);
+    keys(&mut app, "k");
+    assert_eq!(card(&app).as_deref(), Some("t-plumber"));
+    assert_eq!(scroll(&app), 0);
+    assert!(fresh_screen(&mut app).contains("Call the plumber"));
+}
+
+#[test]
+fn completing_the_card_shows_the_next_from_its_top() {
+    let mut app = card_with_comments(80, 24);
+    send(&mut app, [ctrl('d')]);
+    keys(&mut app, "x");
+    assert_ne!(card(&app).as_deref(), Some("t-plumber"));
+    assert_eq!(scroll(&app), 0);
+}
+
+#[test]
+fn a_prompt_in_place_on_a_scrolled_card_keeps_its_line_in_view() {
+    let mut app = card_with_comments(80, 24);
+    send(&mut app, [ctrl('d')]);
+    keys(&mut app, "e");
+    assert!(matches!(app.state().top_modal(), Some(Modal::Prompt(_))));
+    let shown = fresh_screen(&mut app);
+    assert!(shown.contains("> Call the plumber"), "{shown}");
 }

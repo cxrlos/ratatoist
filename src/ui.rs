@@ -240,6 +240,18 @@ pub fn detail_rows(state: &State, viewport: Size) -> Option<Rect> {
     detail.map(|(area, _)| Block::bordered().inner(area))
 }
 
+/// Where the text of triage's card goes in a `viewport`-sized terminal,
+/// inside its border and above the progress row.
+pub fn triage_card_rows(state: &State, viewport: Size) -> Rect {
+    triage::card_area(body_area(state, viewport))
+}
+
+/// How far triage's card scrolls before its last line shows in a
+/// `viewport`-sized terminal; 0 on the end card or with no triage.
+pub fn triage_max_scroll(state: &State, viewport: Size) -> u16 {
+    triage::max_scroll(state, body_area(state, viewport))
+}
+
 /// How many rows of the messages log do not fit in a `viewport`-sized
 /// terminal, so scrolling stops at its last row.
 pub fn messages_max_scroll(state: &State, viewport: Size) -> u16 {

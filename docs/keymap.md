@@ -84,8 +84,8 @@ While the quick-add line or a prompt is open, a character typed without Ctrl or 
 | `move-to-bottom` | `G` | `<End>` | Move to the bottom |
 | `half-page-down` | `<C-d>` | `<PageDown>` | Move down half a page |
 | `half-page-up` | `<C-u>` | `<PageUp>` | Move up half a page |
-| `line-down` | `<C-e>` | `<C-e>` | Scroll the detail down one row |
-| `line-up` | `<C-y>` | `<C-y>` | Scroll the detail up one row |
+| `line-down` | `<C-e>` | `<C-e>` | Scroll the detail or the triage card down one row |
+| `line-up` | `<C-y>` | `<C-y>` | Scroll the detail or the triage card up one row |
 | `focus-left` | `h` | `<S-Tab>` | Focus the pane on the left |
 | `focus-right` | `l` | `<Tab>` | Focus the pane on the right |
 | `close` | `<Esc>` | `<Esc>` | Close the top overlay or step back |
@@ -155,6 +155,10 @@ While the quick-add line or a prompt is open, a character typed without Ctrl or 
 
 | Action | Keys (vim) | Keys (standard) | Description |
 | --- | --- | --- | --- |
+| `half-page-down` | `<C-d>` | `<PageDown>` | Move down half a page |
+| `half-page-up` | `<C-u>` | `<PageUp>` | Move up half a page |
+| `line-down` | `<C-e>` | `<C-e>` | Scroll the detail or the triage card down one row |
+| `line-up` | `<C-y>` | `<C-y>` | Scroll the detail or the triage card up one row |
 | `next-task` | `j` | `<Down>` | Step to the next task |
 | `previous-task` | `k` | `<Up>` | Step back to the previous task |
 | `close` | `<Esc>` | `<Esc>` | Close the top overlay or step back |
